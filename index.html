@@ -1,0 +1,3559 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NAMI - 記憶の解放 -</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Cinzel:wght@700;900&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0e14;
+      font-family: 'Noto Sans JP', sans-serif;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    #reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 15;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+
+    #reticle.active {
+      transform: translate(-50%, -50%) scale(1.45);
+      border-color: #fbbf24;
+    }
+
+    #charge-ring {
+      position: fixed;
+      width: 84px;
+      height: 84px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 25;
+      display: none;
+    }
+
+    #swipe-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 22;
+    }
+
+    @keyframes flashFade {
+      0% { opacity: 0.72; }
+      100% { opacity: 0; }
+    }
+
+    .screen-flash {
+      animation: flashFade 0.35s ease-out forwards;
+    }
+
+    @keyframes flashbackPop {
+      0% { opacity: 0; transform: translate(-50%, 14px) scale(0.96); }
+      15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -8px) scale(0.98); }
+    }
+
+    .flashback-anim {
+      animation: flashbackPop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes customFlashbackPop {
+      0% { opacity: 0; transform: translate(-50%, 16px) scale(0.75); }
+      16% { opacity: 1; transform: translate(-50%, -18px) scale(1.38); }
+      30% { opacity: 1; transform: translate(-50%, 0) scale(1.0); }
+      84% { opacity: 1; transform: translate(-50%, 0) scale(1.0); }
+      100% { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+    }
+
+    .custom-flashback-anim {
+      animation: customFlashbackPop 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .custom-quote-style {
+      color: #4ade80 !important;
+      text-shadow: 0 0 14px rgba(74, 222, 128, 0.85), 0 3px 12px rgba(0, 0, 0, 0.98) !important;
+    }
+
+    @keyframes pulseStart {
+      0%, 100% { opacity: 0.92; transform: scale(1); }
+      50% { opacity: 0.48; transform: scale(0.97); }
+    }
+
+    .tap-pulse {
+      animation: pulseStart 2.2s ease-in-out infinite;
+    }
+
+    @keyframes photoFlutterIn {
+      0% {
+        opacity: 0;
+        transform: translate(36vw, -22vh) rotate(24deg) scale(0.28);
+      }
+      45% {
+        opacity: 1;
+        transform: translate(-14px, 18px) rotate(-10deg) scale(0.88);
+      }
+      75% {
+        transform: translate(8px, -6px) rotate(4deg) scale(1.03);
+      }
+      100% {
+        opacity: 1;
+        transform: translate(0, 0) rotate(-1.5deg) scale(1);
+      }
+    }
+
+    .photo-flutter-anim {
+      animation: photoFlutterIn 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes thankyouFade {
+      0% { opacity: 0; transform: translateY(10px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    .thankyou-fade {
+      opacity: 0;
+      animation: thankyouFade 0.9s ease-out 0.85s forwards;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <canvas id="swipe-canvas"></canvas>
+  <div id="reticle"></div>
+
+  <svg id="charge-ring" viewBox="0 0 100 100">
+    <circle cx="50" cy="50" r="40" stroke="rgba(255,255,255,0.25)" stroke-width="8" fill="none" />
+    <circle id="charge-progress" cx="50" cy="50" r="40" stroke="#fbbf24" stroke-width="8" fill="none"
+            stroke-dasharray="251.2" stroke-dashoffset="251.2" stroke-linecap="round"
+            transform="rotate(-90 50 50)" />
+  </svg>
+
+  <div id="flash-overlay" class="fixed inset-0 pointer-events-none z-30 opacity-0 bg-white"></div>
+
+  <div id="flashback-banner" style="left: 50%; transform: translateX(-50%);" class="fixed bottom-7 sm:bottom-10 z-40 pointer-events-none hidden w-[94%] max-w-xl text-center px-2">
+    <div id="flashback-target" class="text-amber-300 text-xs sm:text-sm font-black tracking-[0.18em] mb-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"></div>
+    <div id="flashback-quote" class="text-white text-lg sm:text-2xl font-black leading-snug tracking-wide drop-shadow-[0_3px_12px_rgba(0,0,0,0.98)]"></div>
+  </div>
+
+  <div id="hud" class="fixed inset-0 pointer-events-none z-20 hidden flex flex-col justify-between p-4">
+    <div class="flex items-start justify-between gap-2">
+      <div class="bg-slate-950/75 backdrop-blur-md border border-white/15 rounded-full px-4 py-2 text-white text-xs sm:text-sm font-bold shadow-lg">
+        断ち切った記憶 <span id="destroyed-count" class="text-amber-400 text-base ml-1">0</span> 個
+      </div>
+
+      <div class="flex flex-col items-end gap-2 pointer-events-auto">
+        <button id="bgm-btn" class="bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-xs font-bold px-3.5 py-2 rounded-full shadow-lg active:scale-95 transition">
+          🎵 BGM: ON
+        </button>
+        <button id="gyro-btn" class="bg-slate-950/75 backdrop-blur-md border border-white/15 text-white text-xs font-bold px-3.5 py-2 rounded-full shadow-lg active:scale-95 transition">
+          📱 ジャイロ: OFF
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D floating NEXT arrow pointing down toward the revealed floor trapdoor (1.8, 0.35, 1.8) -->
+  <button id="next-stage-btn"
+          style="transform: translate(-50%, -100%);"
+          class="hidden fixed z-30 flex flex-col items-center pointer-events-auto active:scale-95 transition cursor-pointer">
+    <div class="bg-gradient-to-b from-emerald-300 to-teal-500 text-slate-950 font-black text-xs sm:text-sm tracking-[0.2em] px-4 py-1.5 rounded-full shadow-[0_0_20px_rgba(52,211,153,0.85)] border-2 border-white/80">
+      NEXT
+    </div>
+    <div class="w-0 h-0 border-l-[12px] border-l-transparent border-r-[12px] border-r-transparent border-t-[16px] border-t-teal-500 -mt-[1px] drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]"></div>
+  </button>
+
+  <div id="descent-caption" class="fixed inset-x-0 bottom-14 z-40 pointer-events-none hidden text-center px-6">
+    <p id="descent-text" class="text-white text-lg sm:text-2xl font-black tracking-wider drop-shadow-[0_3px_12px_rgba(0,0,0,0.98)]"></p>
+  </div>
+
+  <!-- Title screen with full-screen canvas landscape -->
+  <div id="title-screen" class="fixed inset-0 z-40 flex flex-col items-center justify-center cursor-pointer overflow-hidden">
+    <canvas id="title-canvas" class="absolute inset-0 w-full h-full object-cover"></canvas>
+    <div class="absolute inset-0 bg-gradient-to-b from-slate-950/15 via-slate-950/25 to-slate-950/45 pointer-events-none"></div>
+
+    <div class="relative z-10 flex flex-col items-center justify-center text-center px-6">
+      <h1 style="font-family: 'Cinzel', serif;"
+          class="text-7xl sm:text-8xl md:text-9xl font-black tracking-[0.22em] text-white drop-shadow-[0_6px_26px_rgba(0,0,0,0.72)] ml-[0.22em]">
+        NAMI
+      </h1>
+      <p class="mt-8 text-white/95 text-sm sm:text-base font-bold tracking-[0.35em] drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] tap-pulse ml-[0.35em]">
+        TAP TO START
+      </p>
+    </div>
+  </div>
+
+  <!-- Clear / Result screen -->
+  <div id="result-screen" class="fixed inset-0 z-50 hidden bg-slate-950/88 backdrop-blur-md flex flex-col items-center justify-center p-4 overflow-hidden">
+    <div id="photo-clear-view" class="hidden flex flex-col items-center justify-center w-full max-w-md text-center">
+      <div class="photo-flutter-anim">
+        <img id="clear-photo-img" alt="大切な写真"
+             class="w-[78vw] max-w-[320px] sm:max-w-[360px] max-h-[56vh] rounded-2xl border-[6px] border-amber-100/95 shadow-[0_24px_60px_rgba(0,0,0,0.85)] object-contain bg-amber-50" />
+      </div>
+      <p class="thankyou-fade mt-5 text-white text-2xl sm:text-3xl font-black tracking-[0.18em] drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)]">
+        ありがとう…
+      </p>
+
+      <div class="thankyou-fade mt-6 flex flex-col items-center gap-3 w-full max-w-xs">
+        <div class="text-slate-300/90 text-xs font-bold tracking-wider">
+          <span id="pc-count">0個</span> ・ <span id="pc-time">0.0秒</span> ・ <span id="pc-title" class="text-amber-300"></span>
+        </div>
+
+        <!-- Session-only custom shout quote input at the bottom -->
+        <div class="w-full bg-slate-900/75 border border-emerald-400/30 rounded-2xl p-2.5 flex flex-col gap-1.5 backdrop-blur-sm">
+          <div class="flex gap-1.5 w-full">
+            <input id="custom-quote-input" type="text" maxlength="60" placeholder="次に叫びたいセリフを刻む…"
+                   class="flex-1 min-w-0 bg-slate-950/90 text-white placeholder-slate-400 text-xs px-3 py-2 rounded-xl border border-white/15 focus:outline-none focus:border-emerald-400 select-text"
+                   style="user-select: text; -webkit-user-select: text;" />
+            <button id="add-custom-quote-btn" class="bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black px-3 py-2 rounded-xl shrink-0 active:scale-95 transition">
+              追加
+            </button>
+          </div>
+          <div class="flex items-center justify-between px-1">
+            <span id="custom-quote-status" class="text-[11px] text-emerald-300/90 font-bold">今回の追加セリフ: 0件</span>
+            <button id="clear-session-quotes-btn" class="text-[10px] text-slate-400 hover:text-rose-300 underline transition">
+              追加セリフをクリア
+            </button>
+          </div>
+        </div>
+
+        <div class="flex gap-2 w-full">
+          <button id="pc-share-btn" class="flex-1 bg-sky-500/90 hover:bg-sky-400 text-slate-950 text-xs font-black py-2.5 px-3 rounded-xl shadow-lg active:scale-95 transition">
+            𝕏 でシェア
+          </button>
+          <button id="pc-replay-btn" class="flex-1 bg-slate-800/90 hover:bg-slate-700 text-white text-xs font-bold py-2.5 px-3 rounded-xl border border-white/15 active:scale-95 transition">
+            もう一度遊ぶ
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Draws the 2D canvas landscape for the title screen:
+     * blue sky, bright sun & rays, clouds, sea, coastal hills, red-and-white windmill, and orange trees.
+     */
+    function drawTitleLandscape() {
+      const canvas = document.getElementById('title-canvas');
+      if (!canvas) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = (canvas.width = window.innerWidth * dpr);
+      const h = (canvas.height = window.innerHeight * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+
+      // Sky gradient
+      const skyH = h * 0.54;
+      const skyGrad = ctx.createLinearGradient(0, 0, w * 0.2, skyH);
+      skyGrad.addColorStop(0, '#0c4a6e');
+      skyGrad.addColorStop(0.35, '#0284c7');
+      skyGrad.addColorStop(0.72, '#38bdf8');
+      skyGrad.addColorStop(1, '#fef3c7');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, skyH);
+
+      // Sun & light rays
+      const sunX = w * 0.76;
+      const sunY = h * 0.21;
+      const minDim = Math.min(w, h);
+
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, minDim * 0.55);
+      sunGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+      sunGlow.addColorStop(0.22, 'rgba(253, 224, 71, 0.52)');
+      sunGlow.addColorStop(0.55, 'rgba(251, 146, 60, 0.18)');
+      sunGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, w, h * 0.65);
+
+      const rayGrad = ctx.createLinearGradient(sunX, sunY, sunX, h * 0.62);
+      rayGrad.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+      rayGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = rayGrad;
+      [
+        [-0.36, -0.18],
+        [-0.12, 0.06],
+        [0.12, 0.28]
+      ].forEach(([lOff, rOff]) => {
+        ctx.beginPath();
+        ctx.moveTo(sunX, sunY);
+        ctx.lineTo(sunX + w * lOff, h * 0.62);
+        ctx.lineTo(sunX + w * rOff, h * 0.62);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.24)';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, minDim * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.45)';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, minDim * 0.085, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fefce8';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, minDim * 0.052, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fluffy clouds
+      function drawCloud(cx, cy, scale) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.beginPath();
+        ctx.ellipse(0, 18, 86, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const puffs = [
+          { x: -45, y: 0, r: 36, c: '#ffffff' },
+          { x: 0, y: -18, r: 48, c: '#ffffff' },
+          { x: 48, y: -3, r: 38, c: '#fef9c3' },
+          { x: -20, y: 8, r: 30, c: '#ffffff' },
+          { x: 24, y: 8, r: 32, c: '#fef9c3' }
+        ];
+        puffs.forEach((p) => {
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+      drawCloud(w * 0.24, h * 0.20, minDim / 750);
+      drawCloud(w * 0.56, h * 0.28, minDim / 1150);
+
+      // Sea & sun shimmer
+      const seaY = h * 0.45;
+      const seaGrad = ctx.createLinearGradient(0, seaY, 0, h * 0.68);
+      seaGrad.addColorStop(0, '#0369a1');
+      seaGrad.addColorStop(0.45, '#0284c7');
+      seaGrad.addColorStop(1, '#38bdf8');
+      ctx.fillStyle = seaGrad;
+      ctx.fillRect(0, seaY, w, h * 0.23);
+
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.8)';
+      ctx.lineWidth = 2.5 * dpr;
+      ctx.beginPath();
+      ctx.moveTo(0, seaY);
+      ctx.lineTo(w, seaY);
+      ctx.stroke();
+
+      for (let i = 0; i < 14; i++) {
+        const ry = seaY + (i + 1) * (h * 0.011);
+        const rw = (minDim * 0.07) + ((i * 37) % 50) * dpr;
+        const rx = sunX + Math.sin(i * 1.9) * 14 * dpr;
+        ctx.fillStyle = `rgba(254, 249, 195, ${0.72 - i * 0.035})`;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, rw, 2.8 * dpr, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Distant island & seagulls
+      ctx.fillStyle = 'rgba(30, 58, 138, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(0, seaY + 12 * dpr);
+      ctx.quadraticCurveTo(w * 0.16, seaY - 26 * dpr, w * 0.34, seaY + 8 * dpr);
+      ctx.lineTo(w * 0.34, seaY + 40 * dpr);
+      ctx.lineTo(0, seaY + 40 * dpr);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 2.4 * dpr;
+      ctx.lineCap = 'round';
+      [
+        [w * 0.42, h * 0.24, 1.0],
+        [w * 0.50, h * 0.21, 0.8],
+        [w * 0.36, h * 0.28, 0.72],
+        [w * 0.63, h * 0.32, 0.85]
+      ].forEach(([gx, gy, gs]) => {
+        const s = 12 * dpr * gs;
+        ctx.beginPath();
+        ctx.moveTo(gx - s * 2, gy + s * 0.2);
+        ctx.quadraticCurveTo(gx - s, gy - s * 0.9, gx, gy);
+        ctx.quadraticCurveTo(gx + s, gy - s * 0.9, gx + s * 2, gy + s * 0.2);
+        ctx.stroke();
+      });
+
+      // Far coastal hill
+      const hillFarGrad = ctx.createLinearGradient(0, h * 0.52, w, h * 0.82);
+      hillFarGrad.addColorStop(0, '#65a30d');
+      hillFarGrad.addColorStop(1, '#365314');
+      ctx.fillStyle = hillFarGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.54);
+      ctx.quadraticCurveTo(w * 0.3, h * 0.47, w * 0.64, h * 0.55);
+      ctx.quadraticCurveTo(w * 0.84, h * 0.58, w, h * 0.52);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(214, 211, 209, 0.45)';
+      ctx.lineWidth = 3 * dpr;
+      for (let t = 0; t < 3; t++) {
+        const ty = h * (0.555 + t * 0.032);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.05, ty);
+        ctx.quadraticCurveTo(w * 0.32, ty - 18 * dpr, w * 0.62, ty + 10 * dpr);
+        ctx.stroke();
+      }
+
+      // Red-and-white windmill
+      const wmX = w * 0.21;
+      const wmY = h * 0.49;
+      const wmS = minDim / 780;
+      ctx.save();
+      ctx.translate(wmX, wmY);
+      ctx.scale(wmS, wmS);
+
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(0, 56, 26, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fefce8';
+      ctx.beginPath();
+      ctx.moveTo(-13, 54);
+      ctx.lineTo(13, 54);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(-8, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.moveTo(0, 54);
+      ctx.lineTo(13, 54);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(0, -16);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#fffbeb';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-26, -12);
+      ctx.lineTo(26, 24);
+      ctx.moveTo(-18, 32);
+      ctx.lineTo(18, -20);
+      ctx.stroke();
+
+      ctx.fillStyle = '#d97706';
+      ctx.beginPath();
+      ctx.arc(0, 6, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Mid & front hills
+      const hillMidGrad = ctx.createLinearGradient(0, h * 0.6, w, h * 0.92);
+      hillMidGrad.addColorStop(0, '#84cc16');
+      hillMidGrad.addColorStop(0.55, '#4d7c0f');
+      hillMidGrad.addColorStop(1, '#1a2e05');
+      ctx.fillStyle = hillMidGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.63);
+      ctx.quadraticCurveTo(w * 0.36, h * 0.54, w * 0.74, h * 0.63);
+      ctx.quadraticCurveTo(w * 0.9, h * 0.65, w, h * 0.60);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      const hillFrontGrad = ctx.createLinearGradient(0, h * 0.7, w, h);
+      hillFrontGrad.addColorStop(0, '#65a30d');
+      hillFrontGrad.addColorStop(0.55, '#3f6212');
+      hillFrontGrad.addColorStop(1, '#1a2e05');
+      ctx.fillStyle = hillFrontGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.72);
+      ctx.quadraticCurveTo(w * 0.42, h * 0.63, w * 0.82, h * 0.71);
+      ctx.lineTo(w, h * 0.68);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Orange trees with oranges
+      function drawOrangeTree(tx, ty, scale, hasTrunk = true) {
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.scale(scale, scale);
+
+        if (hasTrunk) {
+          ctx.fillStyle = '#5c2d16';
+          ctx.fillRect(-10, 15, 20, 95);
+        }
+
+        const canopyGrad = ctx.createRadialGradient(25, -35, 10, 0, 0, 95);
+        canopyGrad.addColorStop(0, '#84cc16');
+        canopyGrad.addColorStop(0.55, '#15803d');
+        canopyGrad.addColorStop(1, '#14532d');
+
+        ctx.fillStyle = '#14532d';
+        ctx.beginPath();
+        ctx.arc(-28, 6, 56, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = canopyGrad;
+        ctx.beginPath();
+        ctx.arc(24, 12, 52, 0, Math.PI * 2);
+        ctx.arc(0, -24, 54, 0, Math.PI * 2);
+        ctx.fill();
+
+        const oranges = [
+          [-32, -4], [0, -34], [32, -6], [-12, 22], [22, 24], [-40, 20]
+        ];
+        oranges.forEach(([ox, oy]) => {
+          const oGrad = ctx.createRadialGradient(ox - 3, oy - 3, 1, ox, oy, 10);
+          oGrad.addColorStop(0, '#fef08a');
+          oGrad.addColorStop(0.4, '#f97316');
+          oGrad.addColorStop(1, '#c2410c');
+          ctx.fillStyle = oGrad;
+          ctx.beginPath();
+          ctx.arc(ox, oy, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.restore();
+      }
+
+      const baseScale = minDim / 760;
+      drawOrangeTree(w * 0.16, h * 0.62, baseScale * 0.68, false);
+      drawOrangeTree(w * 0.64, h * 0.60, baseScale * 0.72, false);
+      drawOrangeTree(w * 0.14, h * 0.79, baseScale * 1.18, true);
+      drawOrangeTree(w * 0.85, h * 0.76, baseScale * 1.24, true);
+      drawOrangeTree(w * 0.36, h * 0.93, baseScale * 1.1, false);
+      drawOrangeTree(w * 0.56, h * 0.95, baseScale * 1.15, false);
+
+      // Sunlit dust motes
+      for (let p = 0; p < 18; p++) {
+        const px = ((p * 173) % 100) * 0.01 * w;
+        const py = h * 0.32 + ((p * 251) % 62) * 0.01 * h;
+        const pr = (2.5 + (p % 4) * 1.2) * dpr;
+        ctx.fillStyle = 'rgba(254, 249, 195, 0.58)';
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * Synthesizes sound effects via Web Audio API without external audio files.
+     */
+    class SoundEffects {
+      constructor() {
+        this.ctx = null;
+      }
+
+      init() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.ctx = new AudioCtx();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        } catch (_) {}
+      }
+
+      playPunch() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Heavy sub-bass boom
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(130, now);
+        osc.frequency.exponentialRampToValueAtTime(24, now + 0.28);
+        gain.gain.setValueAtTime(0.85, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.32);
+
+        // Short explosive punch crack
+        const bufSize = Math.floor(this.ctx.sampleRate * 0.16);
+        const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.04));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(680, now);
+        filter.frequency.exponentialRampToValueAtTime(90, now + 0.15);
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.55, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        noise.start(now);
+      }
+
+      playCrash() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Long bomb-like explosion tail
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.72);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.24));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1100, now);
+        filter.frequency.exponentialRampToValueAtTime(65, now + 0.70);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.95, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+
+        // Deep detonation shockwave
+        const subOsc = this.ctx.createOscillator();
+        const subGain = this.ctx.createGain();
+        subOsc.type = 'triangle';
+        subOsc.frequency.setValueAtTime(110, now);
+        subOsc.frequency.exponentialRampToValueAtTime(20, now + 0.52);
+        subGain.gain.setValueAtTime(0.9, now);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        subOsc.connect(subGain);
+        subGain.connect(this.ctx.destination);
+        subOsc.start(now);
+        subOsc.stop(now + 0.58);
+      }
+
+      playPaperWhoosh() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.28);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1400, now);
+        filter.Q.value = 1.4;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.45, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.28);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+      }
+
+      playLiberation() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const notes = [261.63, 329.63, 392.0, 523.25];
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+          gain.gain.linearRampToValueAtTime(0.18, now + idx * 0.08 + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.08);
+          osc.stop(now + 1.65);
+        });
+      }
+
+      playFootstep() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(95, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.11);
+        gain.gain.setValueAtTime(0.28, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.13);
+      }
+
+      playCoinClink() {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        [1850, 2480].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.04);
+          gain.gain.setValueAtTime(0.16, now + i * 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.22);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.04);
+          osc.stop(now + i * 0.04 + 0.24);
+        });
+      }
+    }
+
+    const sound = new SoundEffects();
+
+    /**
+     * Synthesizes looping adaptive BGM using Web Audio API (no external audio files).
+     * Modes: 'room' (Stage 1 Rock), 'basement' (Stage 2 Heavy Rock), 'clear' (Ending), 'off'.
+     */
+    class BGMPlayer {
+      constructor(soundRef) {
+        this.sound = soundRef;
+        this.enabled = true;
+        this.mode = 'off';
+        this.step = 0;
+        this.timer = null;
+        this.masterGain = null;
+        this.distortion = null;
+        this.noiseBuffer = null;
+      }
+
+      ensureMaster() {
+        if (!this.sound.ctx) return false;
+        if (!this.masterGain) {
+          this.masterGain = this.sound.ctx.createGain();
+          this.masterGain.gain.value = 0.85;
+          this.masterGain.connect(this.sound.ctx.destination);
+        }
+        if (!this.distortion) {
+          this.distortion = this.sound.ctx.createWaveShaper();
+          const samples = 44100;
+          const curve = new Float32Array(samples);
+          const deg = Math.PI / 180;
+          for (let i = 0; i < samples; i++) {
+            const x = (i * 2) / samples - 1;
+            curve[i] = ((3 + 22) * x * 20 * deg) / (Math.PI + 22 * Math.abs(x));
+          }
+          this.distortion.curve = curve;
+          this.distortion.oversample = '2x';
+          this.distortion.connect(this.masterGain);
+        }
+        if (!this.noiseBuffer) {
+          const bufSize = Math.floor(this.sound.ctx.sampleRate * 0.25);
+          this.noiseBuffer = this.sound.ctx.createBuffer(1, bufSize, this.sound.ctx.sampleRate);
+          const data = this.noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
+        return true;
+      }
+
+      setMode(mode) {
+        this.mode = mode;
+        this.step = 0;
+        if (this.timer) {
+          clearInterval(this.timer);
+          this.timer = null;
+        }
+        if (mode === 'off' || !this.enabled) return;
+
+        const intervalMs = mode === 'basement' ? 140 : (mode === 'room' ? 165 : 1900);
+        this.timer = setInterval(() => this.playStep(), intervalMs);
+      }
+
+      toggle() {
+        this.enabled = !this.enabled;
+        if (!this.enabled) {
+          if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+          }
+        } else if (this.mode !== 'off') {
+          this.setMode(this.mode);
+        }
+        return this.enabled;
+      }
+
+      playTone(freq, duration, type = 'sine', volume = 0.2, useDistortion = false) {
+        if (!this.sound.ctx || !this.masterGain) return;
+        const now = this.sound.ctx.currentTime;
+        const osc = this.sound.ctx.createOscillator();
+        const gain = this.sound.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(useDistortion && this.distortion ? this.distortion : this.masterGain);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      playPowerChord(rootFreq, duration = 0.2, volume = 0.16) {
+        if (!this.sound.ctx || !this.distortion) return;
+        // Root + Fifth + Octave for a classic rock power chord
+        this.playTone(rootFreq, duration, 'sawtooth', volume, true);
+        this.playTone(rootFreq * 1.498, duration, 'sawtooth', volume * 0.85, true);
+        this.playTone(rootFreq * 2.0, duration, 'sawtooth', volume * 0.55, true);
+      }
+
+      playKick() {
+        if (!this.sound.ctx || !this.masterGain) return;
+        const now = this.sound.ctx.currentTime;
+        const osc = this.sound.ctx.createOscillator();
+        const gain = this.sound.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+        gain.gain.setValueAtTime(0.55, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+
+      playSnare() {
+        if (!this.sound.ctx || !this.masterGain || !this.noiseBuffer) return;
+        const now = this.sound.ctx.currentTime;
+        const src = this.sound.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.sound.ctx.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.value = 1100;
+        const gain = this.sound.ctx.createGain();
+        gain.gain.setValueAtTime(0.32, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(now);
+        src.stop(now + 0.13);
+      }
+
+      playHat(open = false) {
+        if (!this.sound.ctx || !this.masterGain || !this.noiseBuffer) return;
+        const now = this.sound.ctx.currentTime;
+        const src = this.sound.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.sound.ctx.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.value = 6500;
+        const gain = this.sound.ctx.createGain();
+        const dur = open ? 0.08 : 0.04;
+        gain.gain.setValueAtTime(open ? 0.12 : 0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(now);
+        src.stop(now + dur + 0.01);
+      }
+
+      playCrash(volume = 0.22) {
+        if (!this.sound.ctx || !this.masterGain || !this.noiseBuffer) return;
+        const now = this.sound.ctx.currentTime;
+        const src = this.sound.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.sound.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 4200;
+        filter.Q.value = 0.7;
+        const gain = this.sound.ctx.createGain();
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        src.start(now);
+        src.stop(now + 0.34);
+      }
+
+      playStep() {
+        if (!this.enabled || !this.sound.ctx || this.sound.ctx.state !== 'running') return;
+        if (!this.ensureMaster()) return;
+
+        if (this.mode === 'room') {
+          // 128-step heavy rock arrangement (4 sections, double the length & deeper low-end):
+          // 0-31: Section A (Heavy palm-muted groove)
+          // 32-63: Section B (Rising tension build-up)
+          // 64-95: Section C (Full chorus with lead guitar & crashes)
+          // 96-127: Section D (Half-time heavy breakdown -> drum fill back to A)
+          const idx = this.step % 128;
+          const section = Math.floor(idx / 32);
+          const local = idx % 32;
+          const bar = Math.floor(local / 8);
+          const beat = local % 8;
+
+          const rootsA = [82.41, 65.41, 73.42, 61.74];       // E2 - C2 - D2 - B1 (heavy low)
+          const rootsB = [73.42, 82.41, 87.31, 98.0];       // D2 - E2 - F2 - G2 (rising)
+          const rootsC = [98.0, 73.42, 82.41, 65.41];       // G2 - D2 - E2 - C2 (big chorus)
+          const rootsD = [65.41, 61.74, 58.27, 55.0];       // C2 - B1 - Bb1 - A1 (heavy drop)
+
+          const root = section === 0 ? rootsA[bar]
+            : section === 1 ? rootsB[bar]
+            : section === 2 ? rootsC[bar]
+            : rootsD[bar];
+
+          const isFill = (local >= 28 && local <= 31);
+
+          // Section crash cymbals
+          if (local === 0 || (section === 2 && beat === 0)) {
+            this.playCrash(section === 2 ? 0.30 : 0.20);
+          }
+
+          // Heavy rhythm guitar
+          if (section === 0) {
+            if (beat === 0 || beat === 3 || beat === 6) {
+              this.playPowerChord(root, 0.22, 0.18);
+            } else if (beat % 2 === 1) {
+              this.playPowerChord(root, 0.10, 0.10);
+            }
+          } else if (section === 1) {
+            if (beat % 2 === 0 || local >= 24) {
+              this.playPowerChord(root, 0.16, 0.16);
+            }
+          } else if (section === 2) {
+            this.playPowerChord(root, beat % 2 === 0 ? 0.26 : 0.13, beat % 2 === 0 ? 0.19 : 0.12);
+          } else {
+            // Breakdown chugs
+            if (beat === 0 || beat === 1 || beat === 4 || local >= 24) {
+              this.playPowerChord(root, 0.24, 0.20);
+            }
+          }
+
+          // Lead guitar melody in Section C (Chorus) & eerie harmony in Section B
+          if (section === 2) {
+            const leadMelody = [
+              392.0,  0, 440.0,  0, 493.88, 440.0, 392.0, 0,
+              293.66, 0, 329.63, 0, 392.0,  0,     440.0, 0,
+              329.63, 0, 392.0,  0, 493.88, 440.0, 392.0, 329.63,
+              261.63, 0, 329.63, 0, 392.0,  0,     293.66, 0
+            ];
+            const leadNote = leadMelody[local];
+            if (leadNote > 0) {
+              this.playTone(leadNote, 0.28, 'sawtooth', 0.14, true);
+            }
+          } else if (section === 1 && beat % 4 === 2) {
+            this.playTone(root * 3.0, 0.22, 'sawtooth', 0.08, true);
+          }
+
+          // Thick sub-bass line
+          const bassFreq = section === 2 && beat % 2 === 1 ? root : root * 0.5;
+          this.playTone(bassFreq, 0.19, 'triangle', 0.44, false);
+          this.playTone(bassFreq * 0.5, 0.18, 'sine', 0.30, false);
+
+          // Drums
+          if (isFill) {
+            this.playSnare();
+            if (idx % 2 === 0) this.playKick();
+          } else if (section === 3) {
+            if (beat === 0 || beat === 1 || beat === 4) this.playKick();
+            if (beat === 4) this.playSnare();
+            this.playHat(beat === 0);
+          } else {
+            if (beat === 0 || beat === 4 || (section === 2 && beat === 3) || beat === 5) this.playKick();
+            if (beat === 2 || beat === 6) this.playSnare();
+            this.playHat(beat % 2 === 0);
+          }
+        } else if (this.mode === 'basement') {
+          // 64-step eerie, sinister heavy underground arrangement (4 sections):
+          // 0-15: Deep ominous drone & sparse hits
+          // 16-31: Creepy tritone riff
+          // 32-47: Discordant chromatic climb
+          // 48-63: Chaotic double-kick climax
+          const idx = this.step % 64;
+          const section = Math.floor(idx / 16);
+          const local = idx % 16;
+
+          if (local === 0 || idx === 56) {
+            this.playCrash(section === 3 ? 0.28 : 0.18);
+          }
+
+          if (section === 0) {
+            // Ominous low drone & sparse metallic strikes
+            if (local % 8 === 0) {
+              this.playTone(55.0, 0.9, 'sawtooth', 0.22, true);
+              this.playTone(77.78, 0.85, 'sine', 0.18, false); // Tritone (Eb)
+            }
+            if (local === 0 || local === 10) this.playKick();
+            if (local === 14) this.playSnare();
+          } else if (section === 1) {
+            // Creepy tritone heavy riff
+            const riff = [
+              65.41, 65.41, 0, 69.3, 65.41, 0, 61.74, 0,
+              65.41, 0, 92.5, 0, 87.31, 69.3, 65.41, 55.0
+            ];
+            const note = riff[local];
+            if (note > 0) {
+              this.playPowerChord(note, 0.18, 0.18);
+              this.playTone(note * 0.5, 0.16, 'sawtooth', 0.28, false);
+            }
+            if (local % 4 === 0 || local === 10) this.playKick();
+            if (local % 4 === 2) this.playSnare();
+            this.playHat(local % 2 === 0);
+          } else if (section === 2) {
+            // Discordant chromatic climb
+            const base = 55.0 * Math.pow(1.05946, local);
+            this.playPowerChord(base, 0.16, 0.16);
+            this.playTone(base * 1.414, 0.15, 'sawtooth', 0.12, true); // Tritone tension
+            this.playTone(base * 0.5, 0.16, 'triangle', 0.36, false);
+            if (local % 2 === 0) this.playKick();
+            if (local % 4 === 2) this.playSnare();
+            this.playHat(true);
+          } else {
+            // Chaotic climax
+            const climaxNotes = [
+              55.0, 58.27, 55.0, 77.78, 55.0, 61.74, 82.41, 55.0,
+              65.41, 69.3, 73.42, 77.78, 82.41, 87.31, 92.5, 98.0
+            ];
+            const note = climaxNotes[local];
+            this.playPowerChord(note, 0.18, 0.20);
+            this.playTone(note * 0.5, 0.16, 'sawtooth', 0.32, false);
+            if (local >= 8) {
+              this.playKick();
+              this.playSnare();
+            } else {
+              if (local % 2 === 0) this.playKick();
+              if (local % 2 === 1) this.playSnare();
+            }
+            this.playHat(local % 2 === 0);
+          }
+        } else if (this.mode === 'clear') {
+          // Warm, liberating Cmaj7 - G - Am7 - F pad & melody
+          const chords = [
+            [261.63, 329.63, 392.0, 493.88],
+            [196.0, 246.94, 293.66, 392.0],
+            [220.0, 261.63, 329.63, 392.0],
+            [174.61, 220.0, 261.63, 349.23]
+          ];
+          const c = chords[this.step % chords.length];
+          c.forEach((f) => this.playTone(f, 1.85, 'sine', 0.12));
+        }
+
+        this.step += 1;
+      }
+    }
+
+    const bgm = new BGMPlayer(sound);
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+
+    const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 160);
+    camera.position.set(0, 1.45, 0);
+    camera.rotation.order = 'YXZ';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.autoClearStencil = true;
+    container.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.68);
+    scene.add(ambientLight);
+
+    const sunDirLight = new THREE.DirectionalLight(0xfef3c7, 0.95);
+    sunDirLight.position.set(12, 18, 8);
+    scene.add(sunDirLight);
+
+    const roomPointLight = new THREE.PointLight(0xf59e0b, 0.65, 14);
+    roomPointLight.position.set(0, 2.8, 0);
+    scene.add(roomPointLight);
+
+    function createBrickTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0, 0, 512, 512);
+
+      const rows = 8;
+      const cols = 4;
+      const rh = 512 / rows;
+      const cw = 512 / cols;
+
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (cw * 0.5);
+        for (let col = -1; col <= cols; col++) {
+          const x = col * cw + offset;
+          const y = r * rh;
+          const shade = 68 + ((r * 13 + col * 29) % 24);
+          ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 12})`;
+          ctx.fillRect(x + 4, y + 4, cw - 8, rh - 8);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 2);
+      return tex;
+    }
+
+    function createWoodTexture(repeatCount = 3) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 16; i++) {
+        const y = i * 32;
+        ctx.fillStyle = i % 2 === 0 ? '#5c2408' : '#3f1704';
+        ctx.fillRect(0, y + 1, 512, 30);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatCount, repeatCount);
+      return tex;
+    }
+
+    function createMapTexture(variant = 0) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = variant === 0 ? '#fef3c7' : '#fde68a';
+      ctx.fillRect(0, 0, 512, 512);
+
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
+      ctx.lineWidth = 2;
+      for (let i = 64; i < 512; i += 64) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i, 512);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(512, i);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(60, 120);
+      ctx.bezierCurveTo(180, 90, 220, 240, 340, 200);
+      ctx.bezierCurveTo(410, 175, 440, 320, 460, 410);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(220, 220);
+      ctx.lineTo(270, 270);
+      ctx.moveTo(270, 220);
+      ctx.lineTo(220, 270);
+      ctx.stroke();
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    const brickTex = createBrickTexture();
+    const woodTex = createWoodTexture(3);
+    const trapWoodTex = createWoodTexture(1);
+    const mapTex1 = createMapTexture(0);
+    const mapTex2 = createMapTexture(1);
+
+    /**
+     * Generates a fallback mother-and-child illustration texture if ./photo.png is not loaded.
+     */
+    function createFamilyPhotoTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+
+      const bg = ctx.createLinearGradient(0, 0, 0, 320);
+      bg.addColorStop(0, '#fef3c7');
+      bg.addColorStop(1, '#fde68a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 256, 320);
+
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(16, 16, 224, 150);
+      ctx.fillStyle = '#86efac';
+      ctx.beginPath();
+      ctx.arc(128, 220, 125, Math.PI, 0);
+      ctx.fill();
+
+      // Mother
+      ctx.fillStyle = '#9a3412';
+      ctx.beginPath();
+      ctx.arc(96, 145, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fed7aa';
+      ctx.beginPath();
+      ctx.arc(96, 148, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#431407';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(88, 145, 4, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(104, 145, 4, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(96, 154, 7, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.ellipse(96, 215, 34, 46, 0, Math.PI, 0);
+      ctx.fill();
+
+      // Child
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.arc(158, 168, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fed7aa';
+      ctx.beginPath();
+      ctx.arc(158, 171, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(151, 168, 3.5, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(165, 168, 3.5, Math.PI, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(158, 176, 6, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.ellipse(158, 224, 27, 36, 0, Math.PI, 0);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 7, 242, 306);
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createTackyPaintingTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(128, 135, 65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(85, 82);
+      ctx.lineTo(95, 42);
+      ctx.lineTo(115, 72);
+      ctx.lineTo(128, 35);
+      ctx.lineTo(141, 72);
+      ctx.lineTo(161, 42);
+      ctx.lineTo(171, 82);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(102, 122, 18, 8);
+      ctx.fillRect(136, 122, 18, 8);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(128, 152, 26, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+      return new THREE.CanvasTexture(c);
+    }
+
+    const familyPhotoTex = createFamilyPhotoTexture();
+    const tackyPaintingTex = createTackyPaintingTexture();
+    let loadedExternalPhotoSrc = null;
+
+    // Attempt ./photo.png with automatic fallback to the generated canvas illustration
+    const externalPhotoLoader = new THREE.TextureLoader();
+    externalPhotoLoader.load(
+      './photo.png',
+      (loadedTex) => {
+        if (loadedTex && loadedTex.image) {
+          familyPhotoTex.image = loadedTex.image;
+          familyPhotoTex.needsUpdate = true;
+          if (loadedTex.image.src) {
+            loadedExternalPhotoSrc = loadedTex.image.src;
+          }
+        }
+      },
+      undefined,
+      () => {
+        // Fallback to generated familyPhotoTex automatically
+      }
+    );
+
+    /**
+     * Session-only custom shout quotes (in-memory only; never saved to localStorage
+     * so closing or reloading the page clears them completely).
+     */
+    const sessionCustomQuotes = [];
+
+    function updateCustomQuoteStatus(message = null) {
+      const statusEl = document.getElementById('custom-quote-status');
+      if (!statusEl) return;
+      statusEl.textContent = message || `今回の追加セリフ: ${sessionCustomQuotes.length}件`;
+    }
+
+    function addSessionCustomQuote() {
+      const inputEl = document.getElementById('custom-quote-input');
+      if (!inputEl) return;
+      let text = inputEl.value.trim();
+      if (!text) return;
+      if (!text.startsWith('「') && !text.endsWith('」')) {
+        text = `「${text}」`;
+      }
+      sessionCustomQuotes.push(text);
+      inputEl.value = '';
+      updateCustomQuoteStatus(`刻み込んだ！（今回${sessionCustomQuotes.length}件）`);
+    }
+
+    const GameState = {
+      started: false,
+      finished: false,
+      foundPhotoClear: false,
+      stage: 1,
+      descending: false,
+      descentProgress: 0,
+      descentStepSoundTimer: 0,
+      stairsRevealed: false,
+      startTime: 0,
+      destroyedCount: 0,
+      yaw: 0,
+      pitch: 0,
+      targetYaw: 0,
+      targetPitch: 0,
+      gyroEnabled: false,
+      gyroBaseAlpha: null,
+      shakeIntensity: 0,
+      interactables: [],
+      activeLimbs: [],
+      particles: [],
+      flyingObjects: [],
+      clouds: [],
+      seagulls: []
+    };
+
+    const holeMasksGroup = new THREE.Group();
+    const roomGroup = new THREE.Group();
+    const stairsGroup = new THREE.Group();
+    const basementGroup = new THREE.Group();
+    const outsideWorldGroup = new THREE.Group();
+    const fxGroup = new THREE.Group();
+
+    scene.add(holeMasksGroup);
+    scene.add(roomGroup);
+    scene.add(stairsGroup);
+    scene.add(basementGroup);
+    scene.add(outsideWorldGroup);
+    scene.add(fxGroup);
+
+    /**
+     * Builds the 360-degree outside seaside world rendered through stencil holes.
+     */
+    function buildOutsideWorld() {
+      while (outsideWorldGroup.children.length > 0) {
+        outsideWorldGroup.remove(outsideWorldGroup.children[0]);
+      }
+      GameState.clouds = [];
+      GameState.seagulls = [];
+
+      const skyMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.BackSide,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.EqualStencilFunc,
+        stencilZPass: THREE.KeepStencilOp
+      });
+      const skyDome = new THREE.Mesh(new THREE.SphereGeometry(55, 32, 24), skyMat);
+      outsideWorldGroup.add(skyDome);
+
+      const landMat = new THREE.MeshBasicMaterial({ color: 0x65a30d });
+      const landCircle = new THREE.Mesh(new THREE.CircleGeometry(23.2, 48), landMat);
+      landCircle.rotation.x = -Math.PI / 2;
+      landCircle.position.y = -0.32;
+      outsideWorldGroup.add(landCircle);
+
+      const roadMat = new THREE.MeshBasicMaterial({ color: 0xd6d3d1 });
+      const ringRoad = new THREE.Mesh(new THREE.RingGeometry(12.2, 14.4, 48), roadMat);
+      ringRoad.rotation.x = -Math.PI / 2;
+      ringRoad.position.y = -0.30;
+      outsideWorldGroup.add(ringRoad);
+
+      const seawallMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+      const seawallRing = new THREE.Mesh(new THREE.RingGeometry(23.0, 24.4, 48), seawallMat);
+      seawallRing.rotation.x = -Math.PI / 2;
+      seawallRing.position.y = -0.25;
+      outsideWorldGroup.add(seawallRing);
+
+      const seaMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+      const seaPlane = new THREE.Mesh(new THREE.CircleGeometry(54, 48), seaMat);
+      seaPlane.rotation.x = -Math.PI / 2;
+      seaPlane.position.y = -0.45;
+      outsideWorldGroup.add(seaPlane);
+
+      const sunMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const sunMesh = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), sunMat);
+      sunMesh.position.set(14, 24, -22);
+      sunMesh.lookAt(0, 1.5, 0);
+      outsideWorldGroup.add(sunMesh);
+
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0.35
+      });
+      const haloMesh = new THREE.Mesh(new THREE.CircleGeometry(7.2, 32), haloMat);
+      haloMesh.position.set(14.1, 24.1, -22.2);
+      haloMesh.lookAt(0, 1.5, 0);
+      outsideWorldGroup.add(haloMesh);
+
+      const roofColors = [0xf97316, 0xef4444, 0x0ea5e9, 0xeab308, 0xfb7185];
+      const totalBuildings = 34;
+
+      for (let i = 0; i < totalBuildings; i++) {
+        const angle = (i / totalBuildings) * Math.PI * 2;
+        const dist = 15.2 + (i % 3) * 2.5;
+        const bx = Math.cos(angle) * dist;
+        const bz = Math.sin(angle) * dist;
+
+        const houseGroup = new THREE.Group();
+        const w = 1.6 + (i % 3) * 0.55;
+        const h = 1.5 + (i % 4) * 0.65;
+        const d = 1.5 + (i % 2) * 0.5;
+
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xffffff : 0xfef3c7 })
+        );
+        wall.position.y = h / 2 - 0.3;
+        houseGroup.add(wall);
+
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(Math.max(w, d) * 0.78, 1.05, 4),
+          new THREE.MeshBasicMaterial({ color: roofColors[i % roofColors.length] })
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = h + 0.2;
+        houseGroup.add(roof);
+
+        houseGroup.position.set(bx, 0, bz);
+        houseGroup.rotation.y = -angle;
+        outsideWorldGroup.add(houseGroup);
+
+        if (i % 3 === 0) {
+          const palmGroup = new THREE.Group();
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.16, 2.5, 6),
+            new THREE.MeshBasicMaterial({ color: 0x78350f })
+          );
+          trunk.position.y = 0.95;
+          palmGroup.add(trunk);
+
+          for (let l = 0; l < 5; l++) {
+            const leaf = new THREE.Mesh(
+              new THREE.ConeGeometry(0.45, 1.3, 4),
+              new THREE.MeshBasicMaterial({ color: 0x16a34a })
+            );
+            leaf.position.y = 2.2;
+            leaf.rotation.z = 1.05;
+            leaf.rotation.y = (l / 5) * Math.PI * 2;
+            palmGroup.add(leaf);
+          }
+          palmGroup.position.set(Math.cos(angle + 0.08) * (dist - 1.5), 0, Math.sin(angle + 0.08) * (dist - 1.5));
+          outsideWorldGroup.add(palmGroup);
+        }
+      }
+
+      // Lighthouses
+      [0.45, 3.65].forEach((lhAngle) => {
+        const lh = new THREE.Group();
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.55, 0.85, 5.8, 12),
+          new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        tower.position.y = 2.6;
+        lh.add(tower);
+
+        const stripe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.67, 0.75, 1.3, 12),
+          new THREE.MeshBasicMaterial({ color: 0xef4444 })
+        );
+        stripe.position.y = 3.2;
+        lh.add(stripe);
+
+        const topCap = new THREE.Mesh(
+          new THREE.ConeGeometry(0.75, 1.1, 12),
+          new THREE.MeshBasicMaterial({ color: 0xdc2626 })
+        );
+        topCap.position.y = 6.0;
+        lh.add(topCap);
+
+        lh.position.set(Math.cos(lhAngle) * 21.5, 0, Math.sin(lhAngle) * 21.5);
+        outsideWorldGroup.add(lh);
+      });
+
+      // Yachts on the sea
+      [1.2, 2.5, 4.4, 5.6].forEach((yAngle, idx) => {
+        const yacht = new THREE.Group();
+        const hull = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 0.35, 0.55),
+          new THREE.MeshBasicMaterial({ color: idx % 2 === 0 ? 0xf8fafc : 0xfbbf24 })
+        );
+        yacht.add(hull);
+
+        const sail = new THREE.Mesh(
+          new THREE.ConeGeometry(0.65, 1.8, 3),
+          new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        sail.position.y = 1.05;
+        yacht.add(sail);
+
+        yacht.position.set(Math.cos(yAngle) * 30, -0.25, Math.sin(yAngle) * 30);
+        yacht.rotation.y = -yAngle + Math.PI / 2;
+        outsideWorldGroup.add(yacht);
+      });
+
+      // Drifting clouds
+      for (let c = 0; c < 12; c++) {
+        const cloudGroup = new THREE.Group();
+        const cMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const puffs = [
+          { x: 0, y: 0, r: 1.4 },
+          { x: -1.1, y: -0.25, r: 1.05 },
+          { x: 1.15, y: -0.2, r: 1.1 }
+        ];
+        puffs.forEach((p) => {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(p.r, 12, 10), cMat);
+          puff.position.set(p.x, p.y, 0);
+          cloudGroup.add(puff);
+        });
+        const angle = (c / 12) * Math.PI * 2;
+        const dist = 24 + (c % 2) * 5;
+        const height = 10 + (c % 3) * 3.5;
+        cloudGroup.position.set(Math.cos(angle) * dist, height, Math.sin(angle) * dist);
+        cloudGroup.lookAt(0, height, 0);
+        outsideWorldGroup.add(cloudGroup);
+        GameState.clouds.push({ group: cloudGroup, angle, dist, height, speed: 0.022 + (c % 3) * 0.008 });
+      }
+
+      // Animated flapping seagulls
+      const gullBodyMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const gullTipMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+      const beakMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+      for (let g = 0; g < 10; g++) {
+        const gull = new THREE.Group();
+
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), gullBodyMat);
+        body.scale.set(0.88, 0.85, 1.55);
+        gull.add(body);
+
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), gullBodyMat);
+        head.position.set(0, 0.11, 0.34);
+        gull.add(head);
+
+        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 8), beakMat);
+        beak.rotation.x = Math.PI / 2;
+        beak.position.set(0, 0.09, 0.52);
+        gull.add(beak);
+
+        const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
+        leftEye.position.set(0.11, 0.14, 0.41);
+        gull.add(leftEye);
+
+        const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), eyeMat);
+        rightEye.position.set(-0.11, 0.14, 0.41);
+        gull.add(rightEye);
+
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 4), gullBodyMat);
+        tail.rotation.x = -Math.PI / 2;
+        tail.scale.set(1.2, 1, 0.25);
+        tail.position.set(0, 0.03, -0.44);
+        gull.add(tail);
+
+        const leftWing = new THREE.Group();
+        leftWing.position.set(0.16, 0.07, 0.06);
+        const lInner = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.26), gullBodyMat);
+        lInner.position.set(0.29, 0, 0);
+        leftWing.add(lInner);
+
+        const leftOuter = new THREE.Group();
+        leftOuter.position.set(0.58, 0, 0);
+        const lTip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 4), gullTipMat);
+        lTip.rotation.z = -Math.PI / 2;
+        lTip.scale.set(0.25, 1, 1);
+        lTip.position.set(0.24, 0, -0.02);
+        leftOuter.add(lTip);
+        leftWing.add(leftOuter);
+        gull.add(leftWing);
+
+        const rightWing = new THREE.Group();
+        rightWing.position.set(-0.16, 0.07, 0.06);
+        const rInner = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.26), gullBodyMat);
+        rInner.position.set(-0.29, 0, 0);
+        rightWing.add(rInner);
+
+        const rightOuter = new THREE.Group();
+        rightOuter.position.set(-0.58, 0, 0);
+        const rTip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 4), gullTipMat);
+        rTip.rotation.z = Math.PI / 2;
+        rTip.scale.set(0.25, 1, 1);
+        rTip.position.set(-0.24, 0, -0.02);
+        rightOuter.add(rTip);
+        rightWing.add(rightOuter);
+        gull.add(rightWing);
+
+        gull.scale.set(1.35, 1.35, 1.35);
+
+        const angle = (g / 10) * Math.PI * 2;
+        const radius = 10.5 + (g % 3) * 3.2;
+        const height = 6.2 + (g % 4) * 1.4;
+        gull.position.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+        outsideWorldGroup.add(gull);
+
+        GameState.seagulls.push({
+          group: gull,
+          leftWing,
+          leftOuter,
+          rightWing,
+          rightOuter,
+          angle,
+          radius,
+          height,
+          speed: 0.26 + (g % 3) * 0.06,
+          flapPhase: g * 1.1
+        });
+      }
+
+      outsideWorldGroup.traverse((child) => {
+        if (child.isMesh && child.material) {
+          child.renderOrder = 2;
+          child.material.stencilWrite = true;
+          child.material.stencilRef = 1;
+          child.material.stencilFunc = THREE.EqualStencilFunc;
+          child.material.stencilZPass = THREE.KeepStencilOp;
+        }
+      });
+    }
+
+    function registerInteractable(data) {
+      const item = {
+        name: data.name,
+        type: data.type,
+        hp: data.hp || 1,
+        maxHp: data.hp || 1,
+        quotes: data.quotes || [],
+        quoteIndex: 0,
+        group: data.group,
+        hitMeshes: data.hitMeshes || [],
+        normal: data.normal || new THREE.Vector3(0, 0, 1),
+        surfaceType: data.surfaceType || 'wall',
+        destroyed: false
+      };
+      item.hitMeshes.forEach((m) => {
+        m.userData.interactable = item;
+      });
+      GameState.interactables.push(item);
+      return item;
+    }
+
+    /**
+     * Builds Stage 1: 3D Surveying Room and all breakable objects.
+     */
+    function buildRoomAndObjects() {
+      while (holeMasksGroup.children.length > 0) {
+        holeMasksGroup.remove(holeMasksGroup.children[0]);
+      }
+      while (roomGroup.children.length > 0) {
+        roomGroup.remove(roomGroup.children[0]);
+      }
+      GameState.interactables = [];
+      GameState.flyingObjects = [];
+
+      const wallMat = new THREE.MeshLambertMaterial({
+        map: brickTex,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.NotEqualStencilFunc,
+        stencilZPass: THREE.KeepStencilOp
+      });
+
+      const ceilingMat = new THREE.MeshLambertMaterial({
+        map: woodTex,
+        color: 0x94a3b8,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.NotEqualStencilFunc,
+        stencilZPass: THREE.KeepStencilOp
+      });
+
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 8),
+        new THREE.MeshLambertMaterial({ map: woodTex })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.renderOrder = 1;
+      roomGroup.add(floor);
+
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), ceilingMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.y = 4.2;
+      ceiling.renderOrder = 1;
+      roomGroup.add(ceiling);
+
+      registerInteractable({
+        name: '薄暗い測量室の天井',
+        type: 'surface',
+        surfaceType: 'ceiling',
+        normal: new THREE.Vector3(0, -1, 0),
+        group: ceiling,
+        hitMeshes: [ceiling],
+        quotes: [
+          '「見上げればいつでも青い空があるんだ！」',
+          '「天井ごと太陽の下へ解き放つ！」',
+          '「こんな部屋があるからいけねえんだ！！」',
+          '「全部おれがブッ壊してやる！！」',
+          '「何が嫌いかより何が好きかで自分を語れよ！！」',
+          '「あまり強い言葉を使うなよ！！弱く見えるぞ！！」',
+          '「うるせぇ！！行こう！！」'
+        ]
+      });
+
+      const wallsConfig = [
+        {
+          name: '閉ざされた北の石壁',
+          pos: [0, 2.1, -4],
+          rotY: 0,
+          normal: new THREE.Vector3(0, 0, 1),
+          quotes: [
+            '「居たくもねえあいつの居場所なんて！！」',
+            '「全部おれがブッ壊してやる！！」',
+            '「お前は俺の仲間だ！！」',
+            '「何が嫌いかより何が好きかで自分を語れよ！！」',
+            '「私に嘘はつかないでぇ〜！！」',
+            '「うるせぇ！！行こう！！」'
+          ]
+        },
+        {
+          name: '閉ざされた南の石壁',
+          pos: [0, 2.1, 4],
+          rotY: Math.PI,
+          normal: new THREE.Vector3(0, 0, -1),
+          quotes: [
+            '「こんな部屋があるからいけねえんだ！！」',
+            '「仲間だろうが！！」',
+            '「私に嘘はつかないでぇ〜！！」',
+            '「気にすんな！！楽にいこう！！」',
+            '「あまり強い言葉を使うなよ！！弱く見えるぞ！！」'
+          ]
+        },
+        {
+          name: '閉ざされた西の石壁',
+          pos: [-4, 2.1, 0],
+          rotY: Math.PI / 2,
+          normal: new THREE.Vector3(1, 0, 0),
+          quotes: [
+            '「おれは助けてもらわねぇと生きていけねぇ自信がある！！」',
+            '「俺たちの命くらい一緒に賭けてみろ！！」',
+            '「おう！！お前も頑張れよ！！」',
+            '「何が嫌いかより何が好きかで自分を語れよ！！」'
+          ]
+        },
+        {
+          name: '閉ざされた東の石壁',
+          pos: [4, 2.1, 0],
+          rotY: -Math.PI / 2,
+          normal: new THREE.Vector3(-1, 0, 0),
+          quotes: [
+            '「死ぬことは恩返しじゃねえぞ！！」',
+            '「そんなつもりで助けてくれたんじゃねえ！！」',
+            '「『生きたい』と言えぇ！！」',
+            '「うるせぇ！！行こう！！」'
+          ]
+        }
+      ];
+
+      const surfaceItems = {};
+      wallsConfig.forEach((w) => {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(8, 4.2), wallMat);
+        mesh.position.set(...w.pos);
+        mesh.rotation.y = w.rotY;
+        mesh.renderOrder = 1;
+        roomGroup.add(mesh);
+
+        surfaceItems[w.name] = registerInteractable({
+          name: w.name,
+          type: 'surface',
+          surfaceType: 'wall',
+          normal: w.normal,
+          group: mesh,
+          hitMeshes: [mesh],
+          quotes: w.quotes
+        });
+      });
+
+      // 1. 血と汗が染みついた製図机 (hp: 3, tap)
+      const deskGroup = new THREE.Group();
+      const deskWood = new THREE.MeshLambertMaterial({ map: woodTex, color: 0xb45309 });
+      const topBoard = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 1.25), deskWood);
+      topBoard.position.y = 0.85;
+      deskGroup.add(topBoard);
+
+      [[-1.05, -0.5], [1.05, -0.5], [-1.05, 0.5], [1.05, 0.5]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.85, 0.14), deskWood);
+        leg.position.set(lx, 0.425, lz);
+        deskGroup.add(leg);
+      });
+      deskGroup.position.set(0, 0, -2.55);
+      deskGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(deskGroup);
+
+      registerInteractable({
+        name: '血と汗が染みついた製図机',
+        type: 'tap',
+        hp: 3,
+        group: deskGroup,
+        hitMeshes: [topBoard],
+        quotes: [
+          '「何年この机に縛り付けられたと思ってるんだ…！ 全部おれがブッ壊してやる！！」'
+        ]
+      });
+
+      // 2. 山積みの海図と未完成の地図 (swipe)
+      const mapPileGroup = new THREE.Group();
+      const mapSheets = [];
+      for (let i = 0; i < 6; i++) {
+        const sheet = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 0.025, 0.8),
+          new THREE.MeshLambertMaterial({ map: i % 2 === 0 ? mapTex1 : mapTex2 })
+        );
+        sheet.position.set((i % 2 - 0.5) * 0.12, 0.93 + i * 0.028, (i % 3 - 1) * 0.08);
+        sheet.rotation.y = (i - 2.5) * 0.14;
+        mapPileGroup.add(sheet);
+        mapSheets.push(sheet);
+      }
+      mapPileGroup.position.set(-0.45, 0, -2.5);
+      mapPileGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(mapPileGroup);
+
+      registerInteractable({
+        name: '山積みの海図と未完成の地図',
+        type: 'swipe',
+        hp: 1,
+        group: mapPileGroup,
+        hitMeshes: mapSheets,
+        quotes: [
+          '「『描き直せ』の怒号も、この地図も全部吹き飛べ！！ もう1枚だって描く必要はないんだ！！」'
+        ]
+      });
+
+      // 3. ペンだこを作った羽ペンとインク瓶 (tap)
+      const inkGroup = new THREE.Group();
+      const bottle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.13, 0.2, 12),
+        new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      );
+      bottle.position.y = 1.02;
+      inkGroup.add(bottle);
+
+      const feather = new THREE.Mesh(
+        new THREE.ConeGeometry(0.06, 0.48, 5),
+        new THREE.MeshLambertMaterial({ color: 0xf8fafc })
+      );
+      feather.position.set(0.06, 1.24, 0);
+      feather.rotation.z = -0.35;
+      inkGroup.add(feather);
+
+      inkGroup.position.set(0.88, 0, -2.45);
+      inkGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(inkGroup);
+
+      registerInteractable({
+        name: 'ペンだこを作った羽ペンとインク瓶',
+        type: 'tap',
+        hp: 1,
+        group: inkGroup,
+        hitMeshes: [bottle, feather],
+        quotes: [
+          '「指にできたペンだこも、真っ黒なインクも全部砕けろ！ 死ぬことは恩返しじゃねえぞ！！」'
+        ]
+      });
+
+      // 4. 壁一面の巨大海図 (swipe)
+      const wallMapGroup = new THREE.Group();
+      const bigMap = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.6, 1.75),
+        new THREE.MeshLambertMaterial({ map: mapTex1, side: THREE.DoubleSide })
+      );
+      wallMapGroup.add(bigMap);
+      wallMapGroup.position.set(-3.92, 1.9, 0);
+      wallMapGroup.rotation.y = Math.PI / 2;
+      wallMapGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(wallMapGroup);
+
+      registerInteractable({
+        name: '壁一面の巨大海図',
+        type: 'swipe',
+        hp: 1,
+        group: wallMapGroup,
+        hitMeshes: [bigMap],
+        quotes: [
+          '「鎖に繋がれたような毎日を真っ二つに切り裂く！ お前は俺の仲間だ！！ 仲間だろうが！！」'
+        ]
+      });
+
+      // 5. 巻物海図が詰まった木箱 (swipe)
+      const scrollRackGroup = new THREE.Group();
+      const rackBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.55, 0.65),
+        new THREE.MeshLambertMaterial({ map: woodTex, color: 0x78350f })
+      );
+      rackBox.position.y = 0.275;
+      scrollRackGroup.add(rackBox);
+
+      const scrollMeshes = [rackBox];
+      for (let s = 0; s < 5; s++) {
+        const scroll = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.06, 0.95, 10),
+          new THREE.MeshLambertMaterial({ map: s % 2 === 0 ? mapTex1 : mapTex2 })
+        );
+        scroll.position.set(-0.24 + s * 0.12, 0.72, 0);
+        scroll.rotation.z = (s - 2) * 0.08;
+        scrollRackGroup.add(scroll);
+        scrollMeshes.push(scroll);
+      }
+      scrollRackGroup.position.set(-3.45, 0, -2.35);
+      scrollRackGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(scrollRackGroup);
+
+      registerInteractable({
+        name: '巻物海図が詰まった木箱',
+        type: 'swipe',
+        hp: 1,
+        group: scrollRackGroup,
+        hitMeshes: scrollMeshes,
+        quotes: [
+          '「こんな巻物と一緒に吹き飛べ！！ 俺たちの行く先は自分たちで決めるんだ！！」'
+        ]
+      });
+
+      // 6. 呪縛の地球儀と測量儀 (tap, hp: 2)
+      const globeGroup = new THREE.Group();
+      const stand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.28, 0.4, 12),
+        new THREE.MeshLambertMaterial({ color: 0x78350f })
+      );
+      stand.position.y = 0.2;
+      globeGroup.add(stand);
+
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 18, 16),
+        new THREE.MeshLambertMaterial({ map: mapTex2 })
+      );
+      sphere.position.y = 0.78;
+      globeGroup.add(sphere);
+
+      globeGroup.position.set(-2.6, 0, 2.3);
+      globeGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(globeGroup);
+
+      registerInteractable({
+        name: '呪縛の地球儀と測量儀',
+        type: 'tap',
+        hp: 2,
+        group: globeGroup,
+        hitMeshes: [sphere, stand],
+        quotes: [
+          '「自由な冒険のための海図を、道具になんかさせない！ 俺たちの命くらい一緒に賭けてみろ！！」'
+        ]
+      });
+
+      // 7. 呪縛の足枷と重い鉄鎖 (tap, hp: 3)
+      const chainGroup = new THREE.Group();
+      const chainMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+      const anchor = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.05, 8, 16), chainMat);
+      anchor.position.set(0, 1.35, 0);
+      chainGroup.add(anchor);
+
+      const chainMeshes = [anchor];
+      for (let c = 0; c < 6; c++) {
+        const link = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.038, 8, 12), chainMat);
+        link.position.set(0.04 * Math.sin(c * 1.4), 1.15 - c * 0.17, 0.05);
+        link.rotation.y = (c % 2) * (Math.PI / 2);
+        chainGroup.add(link);
+        chainMeshes.push(link);
+      }
+
+      const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 8, 16), chainMat);
+      shackle.rotation.x = Math.PI / 2;
+      shackle.position.set(0, 0.12, 0.08);
+      chainGroup.add(shackle);
+      chainMeshes.push(shackle);
+
+      chainGroup.position.set(3.88, 0, 0);
+      chainGroup.rotation.y = -Math.PI / 2;
+      chainGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(chainGroup);
+
+      registerInteractable({
+        name: '呪縛の足枷と重い鉄鎖',
+        type: 'tap',
+        hp: 3,
+        group: chainGroup,
+        hitMeshes: chainMeshes,
+        quotes: [
+          '「こんな鎖、俺の力なら一瞬でちぎれるんだ！！ 『生きたい』と言えぇ！！」'
+        ]
+      });
+
+      // 8. 薄暗い測量室の吊りランプ (tap, hp: 2)
+      const lampGroup = new THREE.Group();
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 1.1, 8),
+        new THREE.MeshLambertMaterial({ color: 0x1e293b })
+      );
+      cord.position.y = 0.55;
+      lampGroup.add(cord);
+
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 0.35, 16, 1, true),
+        new THREE.MeshLambertMaterial({ color: 0x0f766e, side: THREE.DoubleSide })
+      );
+      shade.position.y = 0.05;
+      lampGroup.add(shade);
+
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      bulb.position.y = -0.06;
+      lampGroup.add(bulb);
+
+      lampGroup.position.set(0, 3.65, 0);
+      lampGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(lampGroup);
+
+      registerInteractable({
+        name: '薄暗い測量室の吊りランプ',
+        type: 'tap',
+        hp: 2,
+        group: lampGroup,
+        hitMeshes: [shade, bulb, cord],
+        quotes: [
+          '「この薄暗い光も、監視の目も全部ぶち壊す！！ おう！！お前も頑張れよ！！」'
+        ]
+      });
+
+      // 9. 泥のように眠るだけの硬いベッド (tap, hp: 2)
+      const bedGroup = new THREE.Group();
+      const bedWood = new THREE.MeshLambertMaterial({ map: woodTex, color: 0x5c2408 });
+      const mattressMat = new THREE.MeshLambertMaterial({ color: 0xd6d3d1 });
+      const pillowMat = new THREE.MeshLambertMaterial({ color: 0xe7e5e4 });
+
+      const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.22, 2.2), bedWood);
+      bedFrame.position.y = 0.25;
+      bedGroup.add(bedFrame);
+
+      const headboard = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.78, 0.1), bedWood);
+      headboard.position.set(0, 0.52, -1.05);
+      bedGroup.add(headboard);
+
+      const footboard = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.48, 0.1), bedWood);
+      footboard.position.set(0, 0.36, 1.05);
+      bedGroup.add(footboard);
+
+      const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.14, 2.02), mattressMat);
+      mattress.position.y = 0.42;
+      bedGroup.add(mattress);
+
+      const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.1, 0.36), pillowMat);
+      pillow.position.set(0, 0.52, -0.74);
+      bedGroup.add(pillow);
+
+      bedGroup.position.set(2.95, 0, 2.75);
+      bedGroup.rotation.y = -0.35;
+      bedGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(bedGroup);
+
+      registerInteractable({
+        name: '泥のように眠るだけの硬いベッド',
+        type: 'tap',
+        hp: 2,
+        group: bedGroup,
+        hitMeshes: [bedFrame, headboard, footboard, mattress, pillow],
+        quotes: [
+          '「倒れ込むように眠るだけのベッドなんていらない！ 朝日に照らされた海で笑うんだ！！」'
+        ]
+      });
+
+      // 10 & 11. Bookshelves breaking through north/south walls
+      function createBookshelf(x, z, rotY, targetWallItem, name, quotes) {
+        const shelfGroup = new THREE.Group();
+        const woodMat = new THREE.MeshLambertMaterial({ map: woodTex, color: 0x7c2d12 });
+        const bookColors = [0x991b1b, 0x1e3a8a, 0x065f46, 0x92400e, 0x3730a3, 0xb45309];
+        const hitTargets = [];
+
+        const backBoard = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.35, 0.08), woodMat);
+        backBoard.position.set(0, 1.175, -0.22);
+        shelfGroup.add(backBoard);
+        hitTargets.push(backBoard);
+
+        [-0.71, 0.71].forEach((sx) => {
+          const sideBoard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.35, 0.48), woodMat);
+          sideBoard.position.set(sx, 1.175, 0);
+          shelfGroup.add(sideBoard);
+          hitTargets.push(sideBoard);
+        });
+
+        for (let row = 0; row < 5; row++) {
+          const py = 0.08 + row * 0.54;
+          const plank = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.06, 0.46), woodMat);
+          plank.position.set(0, py, 0);
+          shelfGroup.add(plank);
+          hitTargets.push(plank);
+
+          if (row < 4) {
+            let bx = -0.62;
+            let idx = 0;
+            while (bx < 0.58) {
+              const bw = 0.08 + ((row + idx) % 3) * 0.025;
+              const bh = 0.34 + ((row * 2 + idx) % 3) * 0.04;
+              const book = new THREE.Mesh(
+                new THREE.BoxGeometry(bw, bh, 0.34),
+                new THREE.MeshLambertMaterial({ color: bookColors[(row * 5 + idx) % bookColors.length] })
+              );
+              book.position.set(bx + bw / 2, py + 0.03 + bh / 2, 0.03);
+              shelfGroup.add(book);
+              hitTargets.push(book);
+              bx += bw + 0.012;
+              idx++;
+            }
+          }
+        }
+
+        shelfGroup.position.set(x, 0, z);
+        shelfGroup.rotation.y = rotY;
+        shelfGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+        roomGroup.add(shelfGroup);
+
+        const item = registerInteractable({
+          name,
+          type: 'tap',
+          hp: 2,
+          group: shelfGroup,
+          hitMeshes: hitTargets,
+          quotes
+        });
+        item.breakThroughWall = targetWallItem;
+      }
+
+      createBookshelf(
+        -2.55,
+        -3.52,
+        0,
+        surfaceItems['閉ざされた北の石壁'],
+        '呪縛の測量書が詰まった本棚',
+        ['「居たくもねえあいつの居場所なんて！！ 全部おれがブッ壊してやる！！」']
+      );
+
+      createBookshelf(
+        -1.35,
+        3.52,
+        Math.PI,
+        surfaceItems['閉ざされた南の石壁'],
+        '血の滲む海図ファイルの本棚',
+        ['「こんな部屋があるからいけねえんだ！！ 仲間だろうが！！」']
+      );
+
+      // 12. 床下に隠された秘密の扉 (tap, hp: 2)
+      const trapdoorGroup = new THREE.Group();
+      const trapPlank = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.18, 1.18),
+        new THREE.MeshLambertMaterial({
+          map: trapWoodTex,
+          color: 0xc57a3b
+        })
+      );
+      trapPlank.rotation.x = -Math.PI / 2;
+      trapPlank.position.y = 0.004;
+      trapdoorGroup.add(trapPlank);
+
+      trapdoorGroup.position.set(1.8, 0, 1.8);
+      trapdoorGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
+      roomGroup.add(trapdoorGroup);
+
+      const trapItem = registerInteractable({
+        name: '床下に隠された秘密の扉',
+        type: 'tap',
+        hp: 2,
+        group: trapdoorGroup,
+        hitMeshes: [trapPlank],
+        quotes: [
+          '「なんだこの床下の音は…！？ 下にまだ何か隠してやがるのか！！」'
+        ]
+      });
+      trapItem.isTrapdoor = true;
+    }
+
+    /**
+     * Builds Stage 2: Underground stairs, tunnel, and basement treasure vault.
+     */
+    function buildUndergroundAndBasement() {
+      while (stairsGroup.children.length > 0) {
+        stairsGroup.remove(stairsGroup.children[0]);
+      }
+      while (basementGroup.children.length > 0) {
+        basementGroup.remove(basementGroup.children[0]);
+      }
+
+      const extraBasementQuotes = [
+        '「その会議、メール1通で済むだろうが！！」',
+        '「『アットホームな職場』って書いてあったじゃねェか！！」',
+        '「やりがいじゃ腹は膨れねェんだよ！！」',
+        '「結局いつものやり方に戻すなら最初から変えるなァ！！」',
+        '「有給取るのに何で理由を聞かれなきゃいけねェんだ！！」',
+        '「お前の機嫌を取るために出社してんじゃねェ！！」',
+        '「レシートの裏のクーポン、期限が短すぎるだろうが！！」',
+        '「『晩ごはん何でもいい』が一番困るんだよ！！」',
+        '「ティッシュの最後の1枚を箱に残したまま逃げるな！！」',
+        '「麦茶をあと1ミリだけ残して冷蔵庫に戻すなァ！！」',
+        '「パスワードなんか使い回すに決まってるだろうが！！」'
+      ];
+
+      stairsGroup.visible = false;
+
+      const stoneMat = new THREE.MeshLambertMaterial({ map: brickTex, color: 0x64748b });
+      const darkStoneMat = new THREE.MeshLambertMaterial({ map: brickTex, color: 0x334155 });
+
+      const shaftFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.22, 1.22),
+        new THREE.MeshBasicMaterial({ color: 0x05070a })
+      );
+      shaftFloor.rotation.x = -Math.PI / 2;
+      shaftFloor.position.set(1.8, 0.005, 1.8);
+      shaftFloor.renderOrder = 1;
+      stairsGroup.add(shaftFloor);
+
+      for (let s = 0; s < 12; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.36, 0.44), stoneMat);
+        step.position.set(1.8, -0.38 - s * 0.4, 2.05 + s * 0.34);
+        stairsGroup.add(step);
+      }
+
+      const tunnelLeft = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.2, 5.2), darkStoneMat);
+      tunnelLeft.position.set(1.1, -2.75, 4.0);
+      stairsGroup.add(tunnelLeft);
+
+      const tunnelRight = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.2, 5.2), darkStoneMat);
+      tunnelRight.position.set(2.5, -2.75, 4.0);
+      stairsGroup.add(tunnelRight);
+
+      const corridorFloor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 3.2), darkStoneMat);
+      corridorFloor.position.set(1.8, -5.25, 6.8);
+      stairsGroup.add(corridorFloor);
+
+      const corridorCeil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 3.2), darkStoneMat);
+      corridorCeil.position.set(1.8, -2.6, 6.8);
+      stairsGroup.add(corridorCeil);
+
+      const bCenter = new THREE.Vector3(0, -5.2, 12.2);
+      const bFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), darkStoneMat);
+      bFloor.rotation.x = -Math.PI / 2;
+      bFloor.position.copy(bCenter);
+      basementGroup.add(bFloor);
+
+      const bCeiling = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), darkStoneMat);
+      bCeiling.rotation.x = Math.PI / 2;
+      bCeiling.position.set(bCenter.x, bCenter.y + 4.2, bCenter.z);
+      basementGroup.add(bCeiling);
+
+      const bWalls = [
+        { name: '地下の頑丈な奥の岩壁', pos: [0, -3.1, 16.2], rotY: Math.PI },
+        { name: '地下の冷たい西の岩壁', pos: [-4, -3.1, 12.2], rotY: Math.PI / 2 },
+        { name: '地下の分厚い東の岩壁', pos: [4, -3.1, 12.2], rotY: -Math.PI / 2 },
+        { name: '地下通路横の岩壁', pos: [-2.2, -3.1, 8.2], rotY: 0 },
+        { name: '地下入り口横の岩壁', pos: [3.3, -3.1, 8.2], rotY: 0 }
+      ];
+      bWalls.forEach((w) => {
+        const wm = new THREE.Mesh(new THREE.PlaneGeometry(w.pos[2] === 8.2 ? 3.6 : 8, 4.2), stoneMat);
+        wm.position.set(...w.pos);
+        wm.rotation.y = w.rotY;
+        basementGroup.add(wm);
+
+        registerInteractable({
+          name: w.name,
+          type: 'basementWall',
+          group: wm,
+          hitMeshes: [wm],
+          quotes: [
+            '「分厚い岩盤だ…！ だがこの部屋の財宝は残らずブッ壊す！！」',
+            '「こんな地下室に隠したって無駄だ！！」',
+            ...extraBasementQuotes
+          ]
+        });
+      });
+
+      const bLight = new THREE.PointLight(0xfbbf24, 1.15, 15);
+      bLight.position.set(0, -2.1, 12.2);
+      basementGroup.add(bLight);
+
+      const goldMat = new THREE.MeshLambertMaterial({ color: 0xfacc15, emissive: 0x713f12, emissiveIntensity: 0.35 });
+      const rubyMat = new THREE.MeshLambertMaterial({ color: 0xe11d48 });
+      const emeraldMat = new THREE.MeshLambertMaterial({ color: 0x10b981 });
+
+      const statueGroup = new THREE.Group();
+      const pedestal = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.9, 1.3), new THREE.MeshLambertMaterial({ color: 0x7f1d1d }));
+      pedestal.position.y = 0.45;
+      statueGroup.add(pedestal);
+
+      const goldBody = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.48, 1.1, 12), goldMat);
+      goldBody.position.y = 1.45;
+      statueGroup.add(goldBody);
+
+      const goldHead = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 14), goldMat);
+      goldHead.position.y = 2.22;
+      statueGroup.add(goldHead);
+
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.45, 6), rubyMat);
+      crown.position.y = 2.65;
+      statueGroup.add(crown);
+
+      statueGroup.position.set(0, -5.2, 13.6);
+      basementGroup.add(statueGroup);
+
+      registerInteractable({
+        name: '悪趣味な成金の黄金像',
+        type: 'tap',
+        hp: 3,
+        group: statueGroup,
+        hitMeshes: [pedestal, goldBody, goldHead, crown],
+        quotes: [
+          '「何だこの雑なオブジェは！！ 途中で作り込むの飽きたのかよ！！」',
+          '「奪った金で作ったこんな偽物の像なんか、木っ端微塵だ！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      const goldPileGroup = new THREE.Group();
+      const goldMound = new THREE.Mesh(new THREE.ConeGeometry(1.45, 1.25, 14), goldMat);
+      goldMound.position.y = 0.62;
+      goldPileGroup.add(goldMound);
+
+      for (let g = 0; g < 10; g++) {
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.16),
+          g % 2 === 0 ? rubyMat : emeraldMat
+        );
+        const a = (g / 10) * Math.PI * 2;
+        gem.position.set(Math.cos(a) * 0.72, 0.45 + (g % 3) * 0.22, Math.sin(a) * 0.72);
+        goldPileGroup.add(gem);
+      }
+      goldPileGroup.position.set(-2.4, -5.2, 11.6);
+      basementGroup.add(goldPileGroup);
+
+      registerInteractable({
+        name: '奪い取った金銀財宝の山',
+        type: 'tap',
+        hp: 2,
+        group: goldPileGroup,
+        hitMeshes: [goldMound],
+        quotes: [
+          '「途中で作り込むの飽きたのかよ！！ 何だこの雑なオブジェは！！」',
+          '「こんな金貨の山より、仲間の笑顔のほうがずっと大切だ！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      const chestGroup = new THREE.Group();
+      const chestBox = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 0.95), new THREE.MeshLambertMaterial({ color: 0x991b1b }));
+      chestBox.position.y = 0.425;
+      chestGroup.add(chestBox);
+
+      const chestLid = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.52, 12, 1, false, 0, Math.PI), goldMat);
+      chestLid.rotation.z = Math.PI / 2;
+      chestLid.position.y = 0.85;
+      chestGroup.add(chestLid);
+
+      chestGroup.position.set(2.45, -5.2, 11.4);
+      chestGroup.rotation.y = -0.45;
+      basementGroup.add(chestGroup);
+
+      registerInteractable({
+        name: '鍵付きの豪華な宝石箱',
+        type: 'tap',
+        hp: 2,
+        group: chestGroup,
+        hitMeshes: [chestBox, chestLid],
+        quotes: [
+          '「誰の涙で満たした宝箱だ！！ 全部ぶち壊してやる！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      const paintingGroup = new THREE.Group();
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.3, 0.14), goldMat);
+      paintingGroup.add(frame);
+      const canvasMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.9, 1.9),
+        new THREE.MeshBasicMaterial({ map: tackyPaintingTex })
+      );
+      canvasMesh.position.z = 0.08;
+      paintingGroup.add(canvasMesh);
+
+      paintingGroup.position.set(-3.9, -3.1, 13.6);
+      paintingGroup.rotation.y = Math.PI / 2;
+      basementGroup.add(paintingGroup);
+
+      registerInteractable({
+        name: '悪趣味な成金の巨大肖像画',
+        type: 'swipe',
+        hp: 1,
+        group: paintingGroup,
+        hitMeshes: [frame, canvasMesh],
+        quotes: [
+          '「こんな気分の悪い顔、真っ二つに切り裂いてやる！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      const barrelGroup = new THREE.Group();
+      const barrelMat = new THREE.MeshLambertMaterial({ map: woodTex, color: 0x7c2d12 });
+      const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.15, 14), barrelMat);
+      b1.position.set(0, 0.58, -0.35);
+      const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.15, 14), barrelMat);
+      b2.position.set(0, 0.58, 0.65);
+      const b3 = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.15, 14), barrelMat);
+      b3.position.set(0, 1.65, 0.15);
+      barrelGroup.add(b1, b2, b3);
+
+      barrelGroup.position.set(3.25, -5.2, 14.4);
+      basementGroup.add(barrelGroup);
+
+      registerInteractable({
+        name: '積み上がった高級酒樽の山',
+        type: 'tap',
+        hp: 2,
+        group: barrelGroup,
+        hitMeshes: [b1, b2, b3],
+        quotes: [
+          '「邪魔だ！！ こんな樽ごと吹き飛べ！！ …ん？ 後ろに何かあるぞ！？」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      // Added basement breakable 1: 頭上の見栄っ張り黄金シャンデリア (tap, hp: 2)
+      const chandelierGroup = new THREE.Group();
+      const chChain = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8),
+        goldMat
+      );
+      chChain.position.y = 0.45;
+      chandelierGroup.add(chChain);
+
+      const chRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.75, 0.06, 10, 20),
+        goldMat
+      );
+      chRing.rotation.x = Math.PI / 2;
+      chandelierGroup.add(chRing);
+
+      const chHitMeshes = [chChain, chRing];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const candle = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.05, 0.05, 0.24, 8),
+          new THREE.MeshLambertMaterial({ color: 0xfef3c7 })
+        );
+        candle.position.set(Math.cos(a) * 0.75, 0.14, Math.sin(a) * 0.75);
+        chandelierGroup.add(candle);
+        chHitMeshes.push(candle);
+
+        const flame = new THREE.Mesh(
+          new THREE.SphereGeometry(0.06, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfb923c })
+        );
+        flame.position.set(Math.cos(a) * 0.75, 0.3, Math.sin(a) * 0.75);
+        chandelierGroup.add(flame);
+      }
+      chandelierGroup.position.set(0, -1.9, 11.4);
+      basementGroup.add(chandelierGroup);
+
+      registerInteractable({
+        name: '見栄っ張りの黄金シャンデリア',
+        type: 'tap',
+        hp: 2,
+        group: chandelierGroup,
+        hitMeshes: chHitMeshes,
+        quotes: [
+          '「まぶしすぎるんだよ！！ こんな成金ライト、真っ二つに叩き落としてやる！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      // Added basement breakable 2: 真っ赤なベルベットの王座 (tap, hp: 2)
+      const throneGroup = new THREE.Group();
+      const velvetMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+      const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 0.95), velvetMat);
+      throneSeat.position.y = 0.275;
+      throneGroup.add(throneSeat);
+
+      const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.55, 0.2), velvetMat);
+      throneBack.position.set(0, 1.0, -0.38);
+      throneGroup.add(throneBack);
+
+      const throneTrim = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.14, 0.24), goldMat);
+      throneTrim.position.set(0, 1.82, -0.38);
+      throneGroup.add(throneTrim);
+
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.35, 0.85), goldMat);
+      armL.position.set(-0.58, 0.65, 0);
+      throneGroup.add(armL);
+
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.35, 0.85), goldMat);
+      armR.position.set(0.58, 0.65, 0);
+      throneGroup.add(armR);
+
+      throneGroup.position.set(1.6, -5.2, 15.1);
+      throneGroup.rotation.y = Math.PI - 0.3;
+      basementGroup.add(throneGroup);
+
+      registerInteractable({
+        name: '真っ赤なベルベットの王座',
+        type: 'tap',
+        hp: 2,
+        group: throneGroup,
+        hitMeshes: [throneSeat, throneBack, throneTrim, armL, armR],
+        quotes: [
+          '「偉そうに座ってんじゃねェ！！ その椅子ごと木っ端微塵だ！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      // Added basement breakable 3: 成金のワインボトル棚 (swipe, hp: 1)
+      const wineRackGroup = new THREE.Group();
+      const wineFrame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.75, 0.45), barrelMat);
+      wineFrame.position.y = 0.875;
+      wineRackGroup.add(wineFrame);
+
+      const wineHitMeshes = [wineFrame];
+      const bottleMat = new THREE.MeshLambertMaterial({ color: 0x064e3b });
+      for (let r = 0; r < 3; r++) {
+        for (let col = 0; col < 4; col++) {
+          const wb = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.38, 8), bottleMat);
+          wb.position.set(-0.48 + col * 0.32, 0.38 + r * 0.52, 0.16);
+          wineRackGroup.add(wb);
+          wineHitMeshes.push(wb);
+        }
+      }
+      wineRackGroup.position.set(-3.65, -5.2, 9.6);
+      wineRackGroup.rotation.y = Math.PI / 2;
+      basementGroup.add(wineRackGroup);
+
+      registerInteractable({
+        name: '成金のワインボトル棚',
+        type: 'swipe',
+        hp: 1,
+        group: wineRackGroup,
+        hitMeshes: wineHitMeshes,
+        quotes: [
+          '「1本いくらか知らねェが、まとめてブッ飛ばしてやる！！」',
+          ...extraBasementQuotes
+        ]
+      });
+
+      // Hidden photograph of mother and child
+      const photoGroup = new THREE.Group();
+      const photoFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.7, 0.06),
+        new THREE.MeshLambertMaterial({ color: 0xfef3c7, emissive: 0xfbbf24, emissiveIntensity: 0.35 })
+      );
+      photoGroup.add(photoFrame);
+
+      const photoFront = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.48, 0.62),
+        new THREE.MeshBasicMaterial({ map: familyPhotoTex })
+      );
+      photoFront.position.z = 0.035;
+      photoGroup.add(photoFront);
+
+      const photoGlow = new THREE.PointLight(0xfef08a, 0.75, 2.5);
+      photoGlow.position.set(0, 0.2, 0.3);
+      photoGroup.add(photoGlow);
+
+      photoGroup.position.set(3.62, -4.65, 14.65);
+      photoGroup.rotation.y = -Math.PI / 2 - 0.35;
+      basementGroup.add(photoGroup);
+
+      const photoItem = registerInteractable({
+        name: '仲間の少女と優しい母親の写真',
+        type: 'tap',
+        hp: 1,
+        group: photoGroup,
+        hitMeshes: [photoFrame, photoFront],
+        quotes: [
+          '「見つけたぞ！！ ずっと奪われていた、大切な母ちゃんとの写真だ！！」'
+        ]
+      });
+      photoItem.isFamilyPhoto = true;
+    }
+
+    function spawnRubberLimb(mode, targetWorldPos) {
+      const limbGroup = new THREE.Group();
+      const skinMat = new THREE.MeshLambertMaterial({ color: 0xfdba74 });
+
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
+      const startPos = camera.position.clone()
+        .addScaledVector(forward, 0.32)
+        .addScaledVector(right, mode === 'kick' ? -0.22 : 0.25)
+        .addScaledVector(up, mode === 'kick' ? -0.45 : -0.28);
+
+      const armCyl = new THREE.Mesh(
+        new THREE.CylinderGeometry(mode === 'kick' ? 0.13 : 0.085, mode === 'kick' ? 0.15 : 0.095, 1, 10),
+        skinMat
+      );
+      armCyl.geometry.translate(0, 0.5, 0);
+      armCyl.rotation.x = Math.PI / 2;
+      limbGroup.add(armCyl);
+
+      let tipMesh;
+      if (mode === 'punch') {
+        tipMesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 14), skinMat);
+      } else if (mode === 'slap') {
+        tipMesh = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.1), skinMat);
+      } else {
+        tipMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.52), skinMat);
+      }
+      limbGroup.add(tipMesh);
+
+      limbGroup.position.copy(startPos);
+      limbGroup.lookAt(targetWorldPos);
+      limbGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 5; });
+      fxGroup.add(limbGroup);
+
+      const totalDist = startPos.distanceTo(targetWorldPos);
+      GameState.activeLimbs.push({
+        group: limbGroup,
+        armCyl,
+        tipMesh,
+        startPos,
+        targetPos: targetWorldPos.clone(),
+        totalDist,
+        progress: 0,
+        speed: mode === 'kick' ? 5.2 : 7.5
+      });
+    }
+
+    function getNextQuote(item) {
+      if (sessionCustomQuotes.length > 0 && Math.random() < 0.35) {
+        const customText = sessionCustomQuotes[Math.floor(Math.random() * sessionCustomQuotes.length)];
+        return { text: customText, isCustom: true };
+      }
+      if (!item.quotes || item.quotes.length === 0) {
+        return { text: '「過去の呪縛を断ち切った！」', isCustom: false };
+      }
+      const q = item.quotes[item.quoteIndex % item.quotes.length];
+      item.quoteIndex += 1;
+      return { text: q, isCustom: false };
+    }
+
+    function spawnDebris(pos, colorHex, count = 14, isPaper = false) {
+      for (let i = 0; i < count; i++) {
+        const geo = isPaper
+          ? new THREE.PlaneGeometry(0.32, 0.24)
+          : new THREE.BoxGeometry(0.14, 0.14, 0.14);
+        const mat = isPaper
+          ? new THREE.MeshBasicMaterial({ map: i % 2 === 0 ? mapTex1 : mapTex2, side: THREE.DoubleSide })
+          : new THREE.MeshLambertMaterial({ color: colorHex });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(pos).add(
+          new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.6)
+        );
+        mesh.renderOrder = 4;
+        fxGroup.add(mesh);
+
+        GameState.particles.push({
+          mesh,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2),
+            Math.random() * (isPaper ? 4.2 : 3.6) + 1.2,
+            (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2)
+          ),
+          rotVel: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+          isPaper,
+          life: isPaper ? 2.6 : 1.3
+        });
+      }
+    }
+
+    /**
+     * Punches a stencil-masked hole into a wall or ceiling so the outside world is visible.
+     */
+    function punchHoleInSurface(item, hitPoint) {
+      const holeShape = new THREE.Shape();
+      const rimShape = new THREE.Shape();
+      const pointsCount = 11;
+      const baseR = 0.78;
+
+      for (let i = 0; i <= pointsCount; i++) {
+        const a = (i / pointsCount) * Math.PI * 2;
+        const jag = baseR + (i % 2 === 0 ? 0.22 : -0.14) + Math.sin(i * 3.1) * 0.08;
+        const rimJag = jag + 0.13;
+        const hx = Math.cos(a) * jag;
+        const hy = Math.sin(a) * jag;
+        const rx = Math.cos(a) * rimJag;
+        const ry = Math.sin(a) * rimJag;
+        if (i === 0) {
+          holeShape.moveTo(hx, hy);
+          rimShape.moveTo(rx, ry);
+        } else {
+          holeShape.lineTo(hx, hy);
+          rimShape.lineTo(rx, ry);
+        }
+      }
+
+      const holeCutMesh = new THREE.Mesh(
+        new THREE.ShapeGeometry(holeShape),
+        new THREE.MeshBasicMaterial({
+          colorWrite: false,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          stencilWrite: true,
+          stencilRef: 1,
+          stencilFunc: THREE.AlwaysStencilFunc,
+          stencilZPass: THREE.ReplaceStencilOp
+        })
+      );
+      holeCutMesh.renderOrder = 0;
+
+      const rimMesh = new THREE.Mesh(
+        new THREE.ShapeGeometry(rimShape),
+        new THREE.MeshBasicMaterial({
+          color: 0x0f172a,
+          side: THREE.DoubleSide,
+          stencilWrite: true,
+          stencilRef: 1,
+          stencilFunc: THREE.NotEqualStencilFunc,
+          stencilZPass: THREE.KeepStencilOp
+        })
+      );
+      rimMesh.renderOrder = 3;
+
+      const holePos = hitPoint.clone();
+      const rimPos = hitPoint.clone().addScaledVector(item.normal, 0.14);
+
+      if (item.surfaceType === 'ceiling') {
+        holePos.y = 4.26;
+        rimPos.y = 4.05;
+        holeCutMesh.position.copy(holePos);
+        holeCutMesh.rotation.x = Math.PI / 2;
+        rimMesh.position.copy(rimPos);
+        rimMesh.rotation.x = Math.PI / 2;
+      } else {
+        if (Math.abs(item.normal.z) > 0.5) {
+          holePos.z = item.normal.z > 0 ? -3.91 : 3.91;
+          rimPos.z = item.normal.z > 0 ? -3.89 : 3.89;
+        } else {
+          holePos.x = item.normal.x > 0 ? -3.91 : 3.91;
+          rimPos.x = item.normal.x > 0 ? -3.89 : 3.89;
+        }
+        holeCutMesh.position.copy(holePos);
+        holeCutMesh.lookAt(holePos.clone().add(item.normal));
+        rimMesh.position.copy(rimPos);
+        rimMesh.lookAt(rimPos.clone().add(item.normal));
+      }
+
+      holeMasksGroup.add(rimMesh);
+      holeMasksGroup.add(holeCutMesh);
+    }
+
+    function triggerFlashAndBanner(targetName, quoteObj) {
+      const flash = document.getElementById('flash-overlay');
+      flash.classList.remove('screen-flash');
+      void flash.offsetWidth;
+      flash.classList.add('screen-flash');
+
+      const banner = document.getElementById('flashback-banner');
+      const targetEl = document.getElementById('flashback-target');
+      const quoteEl = document.getElementById('flashback-quote');
+
+      const isCustom = quoteObj && typeof quoteObj === 'object' ? quoteObj.isCustom : false;
+      const quoteText = quoteObj && typeof quoteObj === 'object' ? quoteObj.text : String(quoteObj || '');
+
+      targetEl.textContent = isCustom ? `★ 自分の叫び ・ ${targetName}` : `💥 ${targetName}`;
+      targetEl.classList.toggle('text-emerald-300', isCustom);
+      targetEl.classList.toggle('text-amber-300', !isCustom);
+
+      quoteEl.textContent = quoteText;
+      quoteEl.classList.toggle('custom-quote-style', isCustom);
+
+      banner.classList.remove('hidden', 'flashback-anim', 'custom-flashback-anim');
+      void banner.offsetWidth;
+      banner.classList.add(isCustom ? 'custom-flashback-anim' : 'flashback-anim');
+
+      GameState.destroyedCount++;
+      document.getElementById('destroyed-count').textContent = GameState.destroyedCount;
+    }
+
+    function executeDestruction(item, hitPoint, actionMode) {
+      if (!item || item.destroyed) return;
+
+      spawnRubberLimb(actionMode, hitPoint);
+      GameState.shakeIntensity = 0.24;
+
+      if (item.type === 'surface') {
+        sound.playCrash();
+        punchHoleInSurface(item, hitPoint);
+        spawnDebris(hitPoint, 0x52525b, 14, false);
+        triggerFlashAndBanner(item.name, getNextQuote(item));
+        return;
+      }
+
+      if (item.type === 'basementWall') {
+        sound.playCrash();
+        spawnDebris(hitPoint, 0x475569, 14, false);
+        triggerFlashAndBanner(item.name, getNextQuote(item));
+        return;
+      }
+
+      item.hp -= 1;
+      if (item.hp > 0) {
+        sound.playPunch();
+        spawnDebris(hitPoint, 0x92400e, 7, false);
+        item.group.position.x += (Math.random() - 0.5) * 0.08;
+        return;
+      }
+
+      item.destroyed = true;
+
+      if (item.isTrapdoor) {
+        sound.playCrash();
+        item.group.visible = false;
+        stairsGroup.visible = true;
+        spawnDebris(hitPoint, 0x7c2d12, 22, false);
+        GameState.stairsRevealed = true;
+        triggerFlashAndBanner(item.name, getNextQuote(item));
+        return;
+      }
+
+      if (item.isFamilyPhoto) {
+        sound.playLiberation();
+        triggerFlashAndBanner(item.name, getNextQuote(item));
+        setTimeout(() => {
+          showResultScreen(true);
+        }, 1250);
+        return;
+      }
+
+      if (item.breakThroughWall) {
+        sound.playCrash();
+        const wallItem = item.breakThroughWall;
+        const outDir = wallItem.normal.clone().negate();
+        const shelfCenter = item.group.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+
+        punchHoleInSurface(wallItem, shelfCenter.clone().add(new THREE.Vector3(0, 0.55, 0)));
+        punchHoleInSurface(wallItem, shelfCenter.clone().add(new THREE.Vector3(0, -0.45, 0)));
+
+        spawnDebris(shelfCenter, 0x52525b, 20, false);
+        spawnDebris(shelfCenter, 0xfef3c7, 22, true);
+
+        item.group.traverse((c) => {
+          if (c.isMesh && c.material) {
+            c.renderOrder = 4;
+          }
+        });
+
+        GameState.flyingObjects.push({
+          group: item.group,
+          vel: outDir.multiplyScalar(15.5).add(new THREE.Vector3(0, 4.8, 0)),
+          rotVel: new THREE.Vector3(
+            (Math.random() - 0.5) * 3.5,
+            (Math.random() - 0.5) * 2.5,
+            (Math.random() - 0.5) * 3.5
+          ),
+          life: 2.2
+        });
+
+        GameState.shakeIntensity = 0.42;
+        triggerFlashAndBanner(item.name, getNextQuote(item));
+        return;
+      }
+
+      item.group.visible = false;
+
+      if (item.type === 'swipe') {
+        sound.playPaperWhoosh();
+        spawnDebris(hitPoint, 0xfef3c7, 26, true);
+      } else if (item.name.includes('黄金') || item.name.includes('金銀') || item.name.includes('宝石')) {
+        sound.playCoinClink();
+        sound.playCrash();
+        spawnDebris(hitPoint, 0xfacc15, 24, false);
+      } else {
+        sound.playCrash();
+        spawnDebris(hitPoint, item.name.includes('鉄鎖') ? 0x334155 : 0x92400e, 18, false);
+      }
+
+      triggerFlashAndBanner(item.name, getNextQuote(item));
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const swipeCanvas = document.getElementById('swipe-canvas');
+    const swipeCtx = swipeCanvas.getContext('2d');
+    const chargeRing = document.getElementById('charge-ring');
+    const chargeProgress = document.getElementById('charge-progress');
+    const reticle = document.getElementById('reticle');
+
+    function resizeSwipeCanvas() {
+      swipeCanvas.width = window.innerWidth;
+      swipeCanvas.height = window.innerHeight;
+    }
+    resizeSwipeCanvas();
+
+    function raycastFromScreen(clientX, clientY) {
+      const ndc = new THREE.Vector2(
+        (clientX / window.innerWidth) * 2 - 1,
+        -(clientY / window.innerHeight) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+
+      const candidates = [];
+      GameState.interactables.forEach((it) => {
+        if (!it.destroyed) candidates.push(...it.hitMeshes);
+      });
+
+      const hits = raycaster.intersectObjects(candidates, false);
+      if (hits.length > 0) {
+        return { item: hits[0].object.userData.interactable, point: hits[0].point };
+      }
+      return null;
+    }
+
+    const PointerState = {
+      active: false,
+      pointerId: null,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      startTime: 0,
+      lockedForAttack: false,
+      initialHit: null,
+      holdTimer: null,
+      holdStartTime: 0,
+      holdTriggered: false,
+      swipeTrail: []
+    };
+
+    function clearHoldUI() {
+      if (PointerState.holdTimer) {
+        cancelAnimationFrame(PointerState.holdTimer);
+        PointerState.holdTimer = null;
+      }
+      chargeRing.style.display = 'none';
+      chargeProgress.style.strokeDashoffset = '251.2';
+    }
+
+    function updateHoldCharge() {
+      if (!PointerState.active || !PointerState.initialHit || PointerState.initialHit.item.type !== 'hold') {
+        clearHoldUI();
+        return;
+      }
+      const elapsed = performance.now() - PointerState.holdStartTime;
+      const ratio = Math.min(elapsed / 850, 1);
+      chargeProgress.style.strokeDashoffset = String(251.2 * (1 - ratio));
+
+      if (ratio >= 1 && !PointerState.holdTriggered) {
+        PointerState.holdTriggered = true;
+        clearHoldUI();
+        executeDestruction(PointerState.initialHit.item, PointerState.initialHit.point, 'kick');
+      } else if (!PointerState.holdTriggered) {
+        PointerState.holdTimer = requestAnimationFrame(updateHoldCharge);
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (!GameState.started || GameState.finished || GameState.descending) return;
+      sound.init();
+
+      PointerState.active = true;
+      PointerState.pointerId = e.pointerId;
+      PointerState.startX = e.clientX;
+      PointerState.startY = e.clientY;
+      PointerState.lastX = e.clientX;
+      PointerState.lastY = e.clientY;
+      PointerState.startTime = performance.now();
+      PointerState.holdTriggered = false;
+      PointerState.swipeTrail = [{ x: e.clientX, y: e.clientY }];
+
+      const hit = raycastFromScreen(e.clientX, e.clientY);
+      PointerState.initialHit = hit;
+
+      if (hit && (hit.item.type === 'swipe' || hit.item.type === 'hold')) {
+        PointerState.lockedForAttack = true;
+      } else {
+        PointerState.lockedForAttack = false;
+      }
+
+      if (hit && hit.item.type === 'hold') {
+        PointerState.holdStartTime = performance.now();
+        chargeRing.style.left = `${e.clientX}px`;
+        chargeRing.style.top = `${e.clientY}px`;
+        chargeRing.style.display = 'block';
+        PointerState.holdTimer = requestAnimationFrame(updateHoldCharge);
+      }
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!PointerState.active || e.pointerId !== PointerState.pointerId) return;
+
+      const dx = e.clientX - PointerState.lastX;
+      const dy = e.clientY - PointerState.lastY;
+      PointerState.lastX = e.clientX;
+      PointerState.lastY = e.clientY;
+
+      if (PointerState.lockedForAttack) {
+        if (PointerState.initialHit && PointerState.initialHit.item.type === 'swipe') {
+          PointerState.swipeTrail.push({ x: e.clientX, y: e.clientY });
+          if (PointerState.swipeTrail.length > 14) PointerState.swipeTrail.shift();
+        }
+        return;
+      }
+
+      const sensitivity = 0.0048;
+      GameState.targetYaw -= dx * sensitivity;
+      GameState.targetPitch = Math.max(-1.25, Math.min(1.25, GameState.targetPitch - dy * sensitivity));
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!PointerState.active || e.pointerId !== PointerState.pointerId) return;
+
+      const totalDx = e.clientX - PointerState.startX;
+      const totalDy = e.clientY - PointerState.startY;
+      const totalDist = Math.hypot(totalDx, totalDy);
+      const duration = performance.now() - PointerState.startTime;
+
+      clearHoldUI();
+
+      if (PointerState.initialHit && !PointerState.holdTriggered) {
+        const hit = PointerState.initialHit;
+        if (hit.item.type === 'swipe' && totalDist > 26) {
+          executeDestruction(hit.item, hit.point, 'slap');
+        } else if ((hit.item.type === 'tap' || hit.item.type === 'surface' || hit.item.type === 'basementWall') && totalDist < 22 && duration < 420) {
+          executeDestruction(hit.item, hit.point, 'punch');
+        }
+      }
+
+      PointerState.active = false;
+      PointerState.pointerId = null;
+      PointerState.lockedForAttack = false;
+      PointerState.initialHit = null;
+      PointerState.swipeTrail = [];
+    });
+
+    renderer.domElement.addEventListener('pointercancel', () => {
+      clearHoldUI();
+      PointerState.active = false;
+      PointerState.lockedForAttack = false;
+      PointerState.initialHit = null;
+      PointerState.swipeTrail = [];
+    });
+
+    const titleScreen = document.getElementById('title-screen');
+    const hud = document.getElementById('hud');
+    const resultScreen = document.getElementById('result-screen');
+    const bgmBtn = document.getElementById('bgm-btn');
+    const gyroBtn = document.getElementById('gyro-btn');
+    const nextStageBtn = document.getElementById('next-stage-btn');
+    const descentCaption = document.getElementById('descent-caption');
+    const descentText = document.getElementById('descent-text');
+
+    function startGame() {
+      sound.init();
+      sound.playPunch();
+      GameState.started = true;
+      GameState.finished = false;
+      GameState.foundPhotoClear = false;
+      GameState.stage = 1;
+      GameState.descending = false;
+      GameState.descentProgress = 0;
+      GameState.descentStepSoundTimer = 0;
+      GameState.stairsRevealed = false;
+      GameState.startTime = performance.now();
+      GameState.destroyedCount = 0;
+      GameState.yaw = 0;
+      GameState.pitch = 0;
+      GameState.targetYaw = 0;
+      GameState.targetPitch = 0;
+      camera.position.set(0, 1.45, 0);
+
+      document.getElementById('destroyed-count').textContent = '0';
+      nextStageBtn.classList.add('hidden');
+      descentCaption.classList.add('hidden');
+
+      titleScreen.classList.add('hidden');
+      resultScreen.classList.add('hidden');
+      hud.classList.remove('hidden');
+
+      buildOutsideWorld();
+      buildRoomAndObjects();
+      buildUndergroundAndBasement();
+      bgm.setMode('room');
+    }
+
+    nextStageBtn.addEventListener('click', () => {
+      if (GameState.descending || GameState.stage === 2) return;
+      sound.init();
+      GameState.descending = true;
+      GameState.descentProgress = 0;
+      GameState.descentStepSoundTimer = 0;
+      nextStageBtn.classList.add('hidden');
+      descentCaption.classList.remove('hidden');
+      descentText.textContent = '床下の隠し階段を降りていく……';
+    });
+
+    function showResultScreen(foundPhoto = true) {
+      GameState.finished = true;
+      GameState.foundPhotoClear = foundPhoto;
+      sound.playLiberation();
+      bgm.setMode('clear');
+      hud.classList.add('hidden');
+      descentCaption.classList.add('hidden');
+      resultScreen.classList.remove('hidden');
+
+      const elapsedSec = ((performance.now() - GameState.startTime) / 1000).toFixed(1);
+      const count = GameState.destroyedCount;
+
+      let rankTitle = '優しき解放者';
+      if (foundPhoto && count >= 15) rankTitle = '思い出を救い出した伝説の解放者';
+      else if (foundPhoto) rankTitle = '大切な写真を取り戻した相棒';
+      else if (count >= 25) rankTitle = '測量室を更地にしたゴムの嵐';
+      else if (count >= 12) rankTitle = '仲間の涙を拭う鉄拳の破壊神';
+      else if (count >= 5) rankTitle = '呪縛を断ち切る自由の風';
+
+      const photoClearView = document.getElementById('photo-clear-view');
+      photoClearView.classList.remove('hidden');
+
+      const clearImg = document.getElementById('clear-photo-img');
+      try {
+        if (loadedExternalPhotoSrc) {
+          clearImg.src = loadedExternalPhotoSrc;
+        } else if (familyPhotoTex && familyPhotoTex.image && typeof familyPhotoTex.image.toDataURL === 'function') {
+          clearImg.src = familyPhotoTex.image.toDataURL();
+        }
+      } catch (_) {}
+
+      const flutterEl = clearImg.parentElement;
+      flutterEl.classList.remove('photo-flutter-anim');
+      void flutterEl.offsetWidth;
+      flutterEl.classList.add('photo-flutter-anim');
+
+      document.getElementById('pc-count').textContent = `${count}個`;
+      document.getElementById('pc-time').textContent = `${elapsedSec}秒`;
+      document.getElementById('pc-title').textContent = `『${rankTitle}』`;
+      updateCustomQuoteStatus();
+    }
+
+    titleScreen.addEventListener('click', startGame);
+    document.getElementById('pc-replay-btn').addEventListener('click', startGame);
+
+    bgmBtn.addEventListener('click', () => {
+      const isOn = bgm.toggle();
+      bgmBtn.textContent = isOn ? '🎵 BGM: ON' : '🔇 BGM: OFF';
+    });
+
+    gyroBtn.addEventListener('click', async () => {
+      if (!GameState.gyroEnabled) {
+        if (typeof DeviceOrientationEvent === 'undefined') {
+          gyroBtn.textContent = '📱 ジャイロ: 非対応';
+          return;
+        }
+        if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+          try {
+            const res = await DeviceOrientationEvent.requestPermission();
+            if (res !== 'granted') {
+              gyroBtn.textContent = '📱 ジャイロ: 拒否されました';
+              return;
+            }
+          } catch (_) {
+            gyroBtn.textContent = '📱 ジャイロ: 許可エラー';
+            return;
+          }
+        }
+        GameState.gyroEnabled = true;
+        GameState.gyroBaseAlpha = null;
+        gyroBtn.textContent = '📱 ジャイロ: ON';
+      } else {
+        GameState.gyroEnabled = false;
+        gyroBtn.textContent = '📱 ジャイロ: OFF';
+      }
+    });
+
+    window.addEventListener('deviceorientation', (e) => {
+      if (!GameState.gyroEnabled || !GameState.started || PointerState.lockedForAttack) return;
+      if (e.alpha === null || e.beta === null) return;
+      if (GameState.gyroBaseAlpha === null) GameState.gyroBaseAlpha = e.alpha;
+      const dAlpha = ((e.alpha - GameState.gyroBaseAlpha + 540) % 360) - 180;
+      GameState.targetYaw = THREE.MathUtils.degToRad(dAlpha);
+      GameState.targetPitch = THREE.MathUtils.clamp(THREE.MathUtils.degToRad(e.beta - 65), -1.25, 1.25);
+    }, true);
+
+    function shareResult() {
+      const count = GameState.destroyedCount;
+      const rankTitle = document.getElementById('pc-title').textContent;
+      const text = `地下の宝物庫まで突き進み、奪われていた母娘の大切な写真も救出した！\n断ち切った記憶：${count}個\n称号：${rankTitle}\n#NAMI #記憶の解放`;
+      const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
+    document.getElementById('pc-share-btn').addEventListener('click', shareResult);
+
+    const customQuoteInput = document.getElementById('custom-quote-input');
+    const addCustomQuoteBtn = document.getElementById('add-custom-quote-btn');
+    const clearSessionQuotesBtn = document.getElementById('clear-session-quotes-btn');
+
+    if (addCustomQuoteBtn) {
+      addCustomQuoteBtn.addEventListener('click', addSessionCustomQuote);
+    }
+    if (customQuoteInput) {
+      customQuoteInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addSessionCustomQuote();
+        }
+      });
+    }
+    if (clearSessionQuotesBtn) {
+      clearSessionQuotesBtn.addEventListener('click', () => {
+        sessionCustomQuotes.length = 0;
+        updateCustomQuoteStatus('クリアしました（0件）');
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      resizeSwipeCanvas();
+      drawTitleLandscape();
+    });
+
+    let lastFrameTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = now;
+
+      if (GameState.descending) {
+        GameState.descentProgress += dt * 0.22;
+        GameState.descentStepSoundTimer += dt;
+        if (GameState.descentStepSoundTimer >= 0.34) {
+          GameState.descentStepSoundTimer = 0;
+          sound.playFootstep();
+        }
+
+        const p = Math.min(GameState.descentProgress, 1);
+        const bob = Math.sin(p * Math.PI * 14) * 0.06;
+
+        if (p < 0.22) {
+          const t = p / 0.22;
+          camera.position.set(
+            THREE.MathUtils.lerp(0, 1.8, t),
+            THREE.MathUtils.lerp(1.45, 0.85, t) + bob,
+            THREE.MathUtils.lerp(0, 1.65, t)
+          );
+          GameState.targetYaw = THREE.MathUtils.lerp(GameState.yaw, Math.PI, t);
+          GameState.targetPitch = THREE.MathUtils.lerp(GameState.pitch, -0.58, t);
+          descentText.textContent = '床下の暗い石階段を降りていく……';
+        } else if (p < 0.68) {
+          const t = (p - 0.22) / 0.46;
+          camera.position.set(
+            1.8,
+            THREE.MathUtils.lerp(0.85, -3.75, t) + bob,
+            THREE.MathUtils.lerp(1.65, 6.4, t)
+          );
+          GameState.targetYaw = Math.PI;
+          GameState.targetPitch = THREE.MathUtils.lerp(-0.58, -0.12, t);
+          descentText.textContent = 'ひんやりとした地下通路の奥から、鈍い黄金の光が漏れている……';
+        } else {
+          const t = (p - 0.68) / 0.32;
+          camera.position.set(
+            THREE.MathUtils.lerp(1.8, 0, t),
+            -3.75 + bob * (1 - t),
+            THREE.MathUtils.lerp(6.4, 10.6, t)
+          );
+          GameState.targetYaw = Math.PI + Math.sin(t * Math.PI) * 0.38;
+          GameState.targetPitch = THREE.MathUtils.lerp(-0.12, 0.04, t);
+          descentText.textContent = '……ここは、悪い奴らが奪った金銀財宝を隠している地下室だ！！';
+        }
+
+        GameState.yaw += (GameState.targetYaw - GameState.yaw) * 0.14;
+        GameState.pitch += (GameState.targetPitch - GameState.pitch) * 0.14;
+        camera.rotation.y = GameState.yaw;
+        camera.rotation.x = GameState.pitch;
+
+        if (p >= 1) {
+          GameState.descending = false;
+          GameState.stage = 2;
+          camera.position.set(0, -3.75, 10.6);
+          bgm.setMode('basement');
+          setTimeout(() => {
+            descentCaption.classList.add('hidden');
+          }, 1600);
+        }
+
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const baseEyeY = GameState.stage === 2 ? -3.75 : 1.45;
+      const basePosZ = GameState.stage === 2 ? 10.6 : 0;
+
+      GameState.yaw += (GameState.targetYaw - GameState.yaw) * 0.16;
+      GameState.pitch += (GameState.targetPitch - GameState.pitch) * 0.16;
+      camera.rotation.y = GameState.yaw;
+      camera.rotation.x = GameState.pitch;
+
+      if (GameState.shakeIntensity > 0.002) {
+        camera.position.set(
+          (Math.random() - 0.5) * GameState.shakeIntensity,
+          baseEyeY + (Math.random() - 0.5) * GameState.shakeIntensity,
+          basePosZ + (Math.random() - 0.5) * GameState.shakeIntensity
+        );
+        GameState.shakeIntensity *= 0.82;
+      } else {
+        camera.position.set(0, baseEyeY, basePosZ);
+      }
+
+      if (GameState.started && !GameState.finished) {
+        const centerHit = raycastFromScreen(window.innerWidth / 2, window.innerHeight / 2);
+        if (centerHit && centerHit.item.type !== 'surface' && centerHit.item.type !== 'basementWall') {
+          reticle.classList.add('active');
+        } else {
+          reticle.classList.remove('active');
+        }
+      }
+
+      // Project floating "NEXT" arrow onto the floor trapdoor opening (1.8, 0.35, 1.8)
+      if (GameState.stairsRevealed && !GameState.descending && GameState.stage === 1 && !GameState.finished) {
+        const floatY = 0.45 + Math.sin(now * 0.005) * 0.12;
+        const trapWorldPos = new THREE.Vector3(1.8, floatY, 1.8);
+        const projected = trapWorldPos.clone().project(camera);
+
+        if (projected.z < 1) {
+          const sx = (projected.x * 0.5 + 0.5) * window.innerWidth;
+          const sy = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+          const clampedX = Math.max(48, Math.min(window.innerWidth - 48, sx));
+          const clampedY = Math.max(72, Math.min(window.innerHeight - 24, sy));
+          nextStageBtn.style.left = `${clampedX}px`;
+          nextStageBtn.style.top = `${clampedY}px`;
+          nextStageBtn.classList.remove('hidden');
+        } else {
+          nextStageBtn.classList.add('hidden');
+        }
+      } else {
+        nextStageBtn.classList.add('hidden');
+      }
+
+      GameState.clouds.forEach((c) => {
+        c.angle += c.speed * dt;
+        c.group.position.x = Math.cos(c.angle) * c.dist;
+        c.group.position.z = Math.sin(c.angle) * c.dist;
+        c.group.lookAt(0, c.height, 0);
+      });
+
+      GameState.seagulls.forEach((g) => {
+        g.angle += g.speed * dt;
+        g.flapPhase += dt * 9.5;
+        const nx = Math.cos(g.angle) * g.radius;
+        const nz = Math.sin(g.angle) * g.radius;
+        g.group.position.set(nx, g.height + Math.sin(g.flapPhase * 0.4) * 0.22, nz);
+
+        const nextX = Math.cos(g.angle + 0.05) * g.radius;
+        const nextZ = Math.sin(g.angle + 0.05) * g.radius;
+        g.group.lookAt(nextX, g.group.position.y, nextZ);
+
+        const flap = Math.sin(g.flapPhase) * 0.5;
+        const outerFlap = Math.sin(g.flapPhase - 0.65) * 0.42;
+        g.leftWing.rotation.z = flap;
+        g.leftOuter.rotation.z = outerFlap;
+        g.rightWing.rotation.z = -flap;
+        g.rightOuter.rotation.z = -outerFlap;
+      });
+
+      for (let i = GameState.activeLimbs.length - 1; i >= 0; i--) {
+        const limb = GameState.activeLimbs[i];
+        limb.progress += dt * limb.speed;
+        const extension = limb.progress <= 1
+          ? Math.sin((limb.progress * Math.PI) / 2)
+          : Math.max(0, 1 - (limb.progress - 1) * 1.4);
+
+        const currentLen = Math.max(0.05, limb.totalDist * extension);
+        limb.armCyl.scale.set(1, 1, currentLen);
+        limb.tipMesh.position.set(0, 0, currentLen);
+
+        if (limb.progress >= 1.72) {
+          fxGroup.remove(limb.group);
+          GameState.activeLimbs.splice(i, 1);
+        }
+      }
+
+      for (let i = GameState.particles.length - 1; i >= 0; i--) {
+        const p = GameState.particles[i];
+        p.life -= dt;
+        if (p.isPaper) {
+          p.vel.y -= 2.4 * dt;
+          p.vel.x += Math.sin(now * 0.006 + i) * 2.2 * dt;
+          p.vel.z += Math.cos(now * 0.006 + i) * 2.2 * dt;
+        } else {
+          p.vel.y -= 9.8 * dt;
+        }
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += p.rotVel.x * dt;
+        p.mesh.rotation.y += p.rotVel.y * dt;
+        p.mesh.rotation.z += p.rotVel.z * dt;
+
+        const floorLimit = GameState.stage === 2 ? -5.15 : 0.05;
+        if (p.mesh.position.y < floorLimit) {
+          p.mesh.position.y = floorLimit;
+          p.vel.y *= -0.25;
+          p.vel.x *= 0.7;
+          p.vel.z *= 0.7;
+        }
+
+        if (p.life <= 0) {
+          fxGroup.remove(p.mesh);
+          GameState.particles.splice(i, 1);
+        }
+      }
+
+      for (let i = GameState.flyingObjects.length - 1; i >= 0; i--) {
+        const fo = GameState.flyingObjects[i];
+        fo.life -= dt;
+        fo.vel.y -= 9.8 * dt;
+        fo.group.position.addScaledVector(fo.vel, dt);
+        fo.group.rotation.x += fo.rotVel.x * dt;
+        fo.group.rotation.y += fo.rotVel.y * dt;
+        fo.group.rotation.z += fo.rotVel.z * dt;
+
+        if (fo.life <= 0) {
+          roomGroup.remove(fo.group);
+          GameState.flyingObjects.splice(i, 1);
+        }
+      }
+
+      swipeCtx.clearRect(0, 0, swipeCanvas.width, swipeCanvas.height);
+      if (PointerState.swipeTrail.length > 1) {
+        swipeCtx.beginPath();
+        swipeCtx.moveTo(PointerState.swipeTrail[0].x, PointerState.swipeTrail[0].y);
+        for (let i = 1; i < PointerState.swipeTrail.length; i++) {
+          swipeCtx.lineTo(PointerState.swipeTrail[i].x, PointerState.swipeTrail[i].y);
+        }
+        swipeCtx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        swipeCtx.lineWidth = 6;
+        swipeCtx.lineCap = 'round';
+        swipeCtx.stroke();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      updateCustomQuoteStatus();
+      drawTitleLandscape();
+      buildOutsideWorld();
+      buildRoomAndObjects();
+      buildUndergroundAndBasement();
+      animate();
+    };
+  </script>
+</body>
+</html>
