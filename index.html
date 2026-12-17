@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -234,7 +235,7 @@
 
       <div class="thankyou-fade mt-6 flex flex-col items-center gap-3 w-full max-w-xs">
         <div class="text-slate-300/90 text-xs font-bold tracking-wider">
-          <span id="pc-count">0個</span> ・ <span id="pc-time">0.0秒</span> ・ <span id="pc-title" class="text-amber-300"></span>
+          <span id="pc-count">0個</span> ・ <span id="pc-time">0.0秒</span>
         </div>
 
         <!-- Session-only custom shout quote input at the bottom -->
@@ -1189,42 +1190,479 @@
     }
 
     function createMapTexture(variant = 0) {
+      const size = 1024;
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 512;
+      c.width = size;
+      c.height = size;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = variant === 0 ? '#fef3c7' : '#fde68a';
-      ctx.fillRect(0, 0, 512, 512);
 
-      ctx.strokeStyle = 'rgba(120, 53, 15, 0.28)';
-      ctx.lineWidth = 2;
-      for (let i = 64; i < 512; i += 64) {
+      // Aged parchment background gradient
+      const bgGrad = ctx.createRadialGradient(size * 0.48, size * 0.46, size * 0.08, size * 0.5, size * 0.5, size * 0.72);
+      if (variant === 0) {
+        bgGrad.addColorStop(0, '#fffbeb');
+        bgGrad.addColorStop(0.58, '#f5e1b8');
+        bgGrad.addColorStop(0.86, '#dcb882');
+        bgGrad.addColorStop(1, '#9f7342');
+      } else {
+        bgGrad.addColorStop(0, '#fdf0c9');
+        bgGrad.addColorStop(0.55, '#eccb8f');
+        bgGrad.addColorStop(0.85, '#c99b5d');
+        bgGrad.addColorStop(1, '#855a2c');
+      }
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle paper grain and age stains
+      for (let i = 0; i < 650; i++) {
+        const gx = (i * 197 + variant * 131) % size;
+        const gy = (i * 353 + variant * 227) % size;
+        const gr = 1 + (i % 3);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(120, 72, 24, 0.055)' : 'rgba(255, 248, 225, 0.06)';
         ctx.beginPath();
-        ctx.moveTo(i, 0);
-        ctx.lineTo(i, 512);
-        ctx.stroke();
+        ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      [
+        [size * 0.16, size * 0.2, 95, 0.08],
+        [size * 0.82, size * 0.78, 130, 0.09],
+        [size * 0.72, size * 0.18, 70, 0.07]
+      ].forEach(([sx, sy, sr, sa]) => {
+        const stain = ctx.createRadialGradient(sx, sy, 4, sx, sy, sr);
+        stain.addColorStop(0, `rgba(110, 62, 18, ${sa})`);
+        stain.addColorStop(1, 'rgba(110, 62, 18, 0)');
+        ctx.fillStyle = stain;
         ctx.beginPath();
-        ctx.moveTo(0, i);
-        ctx.lineTo(512, i);
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Rhumb lines radiating from compass center
+      const compassX = variant === 0 ? size * 0.76 : size * 0.24;
+      const compassY = variant === 0 ? size * 0.74 : size * 0.72;
+      ctx.strokeStyle = 'rgba(120, 68, 26, 0.16)';
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(compassX, compassY);
+        ctx.lineTo(compassX + Math.cos(ang) * size * 1.4, compassY + Math.sin(ang) * size * 1.4);
         ctx.stroke();
       }
 
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 4;
+      // Fine latitude/longitude graticule lines
+      ctx.strokeStyle = 'rgba(120, 68, 26, 0.22)';
+      ctx.lineWidth = 1.6;
+      for (let i = 96; i < size; i += 96) {
+        ctx.beginPath();
+        ctx.moveTo(i, 36);
+        ctx.lineTo(i, size - 36);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(36, i);
+        ctx.lineTo(size - 36, i);
+        ctx.stroke();
+      }
+
+      // Helper to draw an island with coastal water ripples, shading, mountains, trees
+      function drawIsland(points, fillColor, shadeColor, hasMountains = true, hasRiver = false) {
+        const cx = points.reduce((s, p) => s + p[0], 0) / points.length;
+        const cy = points.reduce((s, p) => s + p[1], 0) / points.length;
+
+        function traceIslandPath(scale) {
+          ctx.beginPath();
+          points.forEach(([px, py], idx) => {
+            const x = cx + (px - cx) * scale;
+            const y = cy + (py - cy) * scale;
+            if (idx === 0) ctx.moveTo(x, y);
+            else {
+              const prev = points[idx - 1];
+              const ppx = cx + (prev[0] - cx) * scale;
+              const ppy = cy + (prev[1] - cy) * scale;
+              ctx.quadraticCurveTo(ppx, ppy, (ppx + x) / 2, (ppy + y) / 2);
+            }
+          });
+          ctx.closePath();
+        }
+
+        // Concentric coastal water contour ripples
+        [1.22, 1.12, 1.05].forEach((sc, idx) => {
+          traceIslandPath(sc);
+          ctx.strokeStyle = `rgba(38, 102, 128, ${0.14 + idx * 0.1})`;
+          ctx.lineWidth = idx === 2 ? 2.5 : 1.6;
+          ctx.stroke();
+        });
+
+        // Landmass base fill
+        traceIslandPath(1.0);
+        const landGrad = ctx.createLinearGradient(cx - 120, cy - 120, cx + 120, cy + 120);
+        landGrad.addColorStop(0, fillColor);
+        landGrad.addColorStop(1, shadeColor);
+        ctx.fillStyle = landGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#5c3415';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Winding river
+        if (hasRiver) {
+          ctx.strokeStyle = 'rgba(42, 120, 152, 0.72)';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx - 42, cy - 55);
+          ctx.bezierCurveTo(cx + 12, cy - 18, cx - 18, cy + 28, cx + 52, cy + 68);
+          ctx.stroke();
+        }
+
+        // Miniature mountain peaks
+        if (hasMountains) {
+          const peaks = [
+            [cx - 32, cy - 26, 20],
+            [cx - 4, cy - 42, 26],
+            [cx + 26, cy - 20, 18]
+          ];
+          peaks.forEach(([mx, my, mh]) => {
+            ctx.fillStyle = 'rgba(110, 74, 38, 0.78)';
+            ctx.beginPath();
+            ctx.moveTo(mx - mh * 0.9, my + mh * 0.45);
+            ctx.lineTo(mx, my - mh * 0.65);
+            ctx.lineTo(mx + mh * 0.9, my + mh * 0.45);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#4a2b10';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(255, 245, 224, 0.65)';
+            ctx.beginPath();
+            ctx.moveTo(mx - mh * 0.32, my - mh * 0.2);
+            ctx.lineTo(mx, my - mh * 0.65);
+            ctx.lineTo(mx + mh * 0.22, my - mh * 0.15);
+            ctx.closePath();
+            ctx.fill();
+          });
+        }
+
+        // Tiny forest dots
+        for (let t = 0; t < 11; t++) {
+          const a = (t / 11) * Math.PI * 2 + 0.3;
+          const r = 24 + (t % 3) * 14;
+          const tx = cx + Math.cos(a) * r;
+          const ty = cy + Math.sin(a) * r + 14;
+          ctx.fillStyle = t % 2 === 0 ? 'rgba(63, 98, 42, 0.68)' : 'rgba(92, 128, 52, 0.62)';
+          ctx.beginPath();
+          ctx.arc(tx, ty, 5 + (t % 3), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Distinct island layouts per variant
+      let treasureX, treasureY, routePoints;
+      if (variant === 0) {
+        drawIsland(
+          [[140, 190], [260, 140], [390, 210], [420, 340], [320, 440], [185, 410], [120, 300]],
+          '#d8c28a', '#b8955a', true, true
+        );
+        drawIsland(
+          [[590, 200], [720, 165], [840, 245], [820, 360], [670, 375], [565, 300]],
+          '#d2b97e', '#ab864e', true, false
+        );
+        drawIsland(
+          [[240, 620], [370, 580], [490, 665], [440, 810], [285, 830], [190, 735]],
+          '#c9b27a', '#9e7c48', false, true
+        );
+        treasureX = 485;
+        treasureY = 480;
+        routePoints = [[340, 345], [485, 480], [685, 290], [370, 690]];
+      } else {
+        drawIsland(
+          [[190, 180], [340, 150], [450, 250], [390, 360], [230, 355]],
+          '#dfca92', '#ba9458', true, false
+        );
+        drawIsland(
+          [[580, 410], [730, 370], [860, 470], [845, 620], [690, 665], [555, 575]],
+          '#d6bc82', '#ac864b', true, true
+        );
+        drawIsland(
+          [[160, 590], [290, 560], [380, 645], [325, 760], [175, 735]],
+          '#cfb37a', '#a17a43', false, false
+        );
+        treasureX = 505;
+        treasureY = 525;
+        routePoints = [[340, 265], [505, 525], [705, 525], [275, 665]];
+      }
+
+      // Decorative wave marks in open sea areas
+      ctx.strokeStyle = 'rgba(42, 92, 118, 0.36)';
+      ctx.lineWidth = 2.2;
+      for (let w = 0; w < 26; w++) {
+        const wx = 110 + ((w * 211 + variant * 89) % (size - 220));
+        const wy = 110 + ((w * 277 + variant * 113) % (size - 220));
+        ctx.beginPath();
+        ctx.arc(wx, wy, 14, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(wx + 24, wy, 14, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+
+      // Dashed sailing route curves
+      ctx.save();
+      ctx.strokeStyle = '#6b2718';
+      ctx.lineWidth = 4.5;
+      ctx.setLineDash([14, 10]);
       ctx.beginPath();
-      ctx.moveTo(60, 120);
-      ctx.bezierCurveTo(180, 90, 220, 240, 340, 200);
-      ctx.bezierCurveTo(410, 175, 440, 320, 460, 410);
+      ctx.moveTo(routePoints[0][0], routePoints[0][1]);
+      ctx.bezierCurveTo(
+        routePoints[0][0] + 60, routePoints[1][1] - 90,
+        routePoints[1][0] - 80, routePoints[1][1] - 20,
+        routePoints[1][0], routePoints[1][1]
+      );
+      ctx.bezierCurveTo(
+        routePoints[1][0] + 90, routePoints[1][1] - 30,
+        routePoints[2][0] - 60, routePoints[2][1] + 50,
+        routePoints[2][0], routePoints[2][1]
+      );
+      ctx.stroke();
+      ctx.restore();
+
+      // Big hand-drawn red X treasure mark
+      ctx.save();
+      ctx.translate(treasureX, treasureY);
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.92)';
+      ctx.lineWidth = 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-36, -34);
+      ctx.lineTo(36, 34);
+      ctx.moveTo(34, -36);
+      ctx.lineTo(-34, 36);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.45)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 52, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Detailed antique 8-point compass rose
+      ctx.save();
+      ctx.translate(compassX, compassY);
+      ctx.strokeStyle = '#5c3415';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 62, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = '#dc2626';
-      ctx.lineWidth = 5;
+      for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 4);
+        const len = i % 2 === 0 ? 68 : 48;
+        ctx.fillStyle = i % 2 === 0 ? '#5c3415' : '#8b5a2b';
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.lineTo(11, 0);
+        ctx.lineTo(0, -14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#f8e6bd';
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.lineTo(-11, 0);
+        ctx.lineTo(0, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#3f220d';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#4a2b10';
+      ctx.font = 'bold 26px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('N', 0, -90);
+      ctx.fillText('S', 0, 92);
+      ctx.fillText('E', 92, 0);
+      ctx.fillText('W', -92, 0);
+      ctx.restore();
+
+      // Double ornamental border frame with tick marks
+      ctx.strokeStyle = '#4a2b10';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(24, 24, size - 48, size - 48);
+      ctx.lineWidth = 3;
+      ctx.strokeRect(40, 40, size - 80, size - 80);
+
+      ctx.lineWidth = 2.5;
+      for (let t = 64; t < size - 64; t += 48) {
+        ctx.beginPath();
+        ctx.moveTo(t, 24);
+        ctx.lineTo(t, 40);
+        ctx.moveTo(t, size - 40);
+        ctx.lineTo(t, size - 24);
+        ctx.moveTo(24, t);
+        ctx.lineTo(40, t);
+        ctx.moveTo(size - 40, t);
+        ctx.lineTo(size - 24, t);
+        ctx.stroke();
+      }
+
+      // Darkened burnt edge vignette
+      const edgeGrad = ctx.createRadialGradient(size / 2, size / 2, size * 0.42, size / 2, size / 2, size * 0.72);
+      edgeGrad.addColorStop(0, 'rgba(60, 30, 8, 0)');
+      edgeGrad.addColorStop(1, 'rgba(60, 30, 8, 0.34)');
+      ctx.fillStyle = edgeGrad;
+      ctx.fillRect(0, 0, size, size);
+
+      return new THREE.CanvasTexture(c);
+    }
+
+    /**
+     * Generates a 1024x512 equirectangular antique globe texture.
+     */
+    function createGlobeTexture() {
+      const w = 1024;
+      const h = 512;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+
+      // Rich antique ocean blue/teal gradient
+      const oceanGrad = ctx.createLinearGradient(0, 0, 0, h);
+      oceanGrad.addColorStop(0, '#1e4259');
+      oceanGrad.addColorStop(0.25, '#1d607c');
+      oceanGrad.addColorStop(0.5, '#257996');
+      oceanGrad.addColorStop(0.75, '#1d607c');
+      oceanGrad.addColorStop(1, '#1a384c');
+      ctx.fillStyle = oceanGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle ocean wave texture
+      ctx.strokeStyle = 'rgba(205, 235, 245, 0.14)';
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 60; i++) {
+        const wx = (i * 173) % w;
+        const wy = (i * 97) % h;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 14, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+
+      // Latitude / longitude grid
+      ctx.strokeStyle = 'rgba(245, 224, 172, 0.22)';
+      ctx.lineWidth = 1.2;
+      for (let x = 0; x <= w; x += w / 12) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += h / 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // Highlighted tropics & equator
+      ctx.setLineDash([10, 6]);
+      ctx.strokeStyle = 'rgba(217, 175, 92, 0.55)';
+      ctx.lineWidth = 1.8;
+      [h * 0.36, h * 0.64].forEach((ty) => {
+        ctx.beginPath();
+        ctx.moveTo(0, ty);
+        ctx.lineTo(w, ty);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(220, 68, 55, 0.72)';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(220, 220);
-      ctx.lineTo(270, 270);
-      ctx.moveTo(270, 220);
-      ctx.lineTo(220, 270);
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
       ctx.stroke();
+
+      // Helper for hand-drawn style continents
+      function drawContinent(pts, c1, c2, peaks = []) {
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => {
+          if (i === 0) ctx.moveTo(x, y);
+          else {
+            const p = pts[i - 1];
+            ctx.quadraticCurveTo(p[0], p[1], (p[0] + x) / 2, (p[1] + y) / 2);
+          }
+        });
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[0][0] + 180, pts[0][1] + 180);
+        grad.addColorStop(0, c1);
+        grad.addColorStop(1, c2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = '#4a2e14';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        peaks.forEach(([mx, my]) => {
+          ctx.fillStyle = 'rgba(92, 62, 32, 0.7)';
+          ctx.beginPath();
+          ctx.moveTo(mx - 10, my + 6);
+          ctx.lineTo(mx, my - 9);
+          ctx.lineTo(mx + 10, my + 6);
+          ctx.closePath();
+          ctx.fill();
+        });
+      }
+
+      // Continents & island chains
+      drawContinent(
+        [[70, 95], [210, 80], [290, 145], [250, 225], [160, 240], [115, 195]],
+        '#7aa362', '#c8aa68', [[150, 150], [185, 162]]
+      );
+      drawContinent(
+        [[215, 265], [305, 285], [325, 365], [270, 445], [215, 420], [190, 330]],
+        '#6a9652', '#be9854', [[240, 340], [255, 375]]
+      );
+      drawContinent(
+        [[455, 95], [610, 75], [780, 105], [875, 175], [810, 255], [690, 240], [585, 220], [490, 190]],
+        '#86a866', '#d2b26e', [[560, 140], [720, 155], [770, 170]]
+      );
+      drawContinent(
+        [[465, 225], [575, 230], [610, 325], [555, 425], [485, 395], [440, 305]],
+        '#b89b5e', '#769a58', [[520, 300]]
+      );
+      drawContinent(
+        [[775, 325], [885, 335], [905, 405], [820, 425], [755, 385]],
+        '#c79d58', '#8a6f3f', [[820, 370]]
+      );
+
+      // Small compass rose in the ocean
+      ctx.save();
+      ctx.translate(390, 360);
+      ctx.strokeStyle = 'rgba(248, 225, 168, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 2);
+        ctx.fillStyle = '#f8e1a8';
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(5, 0);
+        ctx.lineTo(0, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
 
       return new THREE.CanvasTexture(c);
     }
@@ -1234,6 +1672,7 @@
     const trapWoodTex = createWoodTexture(1);
     const mapTex1 = createMapTexture(0);
     const mapTex2 = createMapTexture(1);
+    const globeTex = createGlobeTexture();
 
     /**
      * Generates a fallback mother-and-child illustration texture if ./photo.png is not loaded.
@@ -2027,19 +2466,77 @@
 
       // 6. 呪縛の地球儀と測量儀 (tap, hp: 2)
       const globeGroup = new THREE.Group();
-      const stand = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.28, 0.4, 12),
-        new THREE.MeshLambertMaterial({ color: 0x78350f })
+      const standWoodMat = new THREE.MeshLambertMaterial({ color: 0x5c2d12 });
+      const brassMat = new THREE.MeshLambertMaterial({ color: 0xd4a442 });
+
+      const baseDisk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.38, 0.08, 18),
+        standWoodMat
       );
-      stand.position.y = 0.2;
+      baseDisk.position.y = 0.04;
+      globeGroup.add(baseDisk);
+
+      const stand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.2, 0.36, 16),
+        standWoodMat
+      );
+      stand.position.y = 0.24;
       globeGroup.add(stand);
 
-      const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(0.45, 18, 16),
-        new THREE.MeshLambertMaterial({ map: mapTex2 })
+      const collarRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.14, 0.025, 10, 20),
+        brassMat
       );
-      sphere.position.y = 0.78;
-      globeGroup.add(sphere);
+      collarRing.rotation.x = Math.PI / 2;
+      collarRing.position.y = 0.42;
+      globeGroup.add(collarRing);
+
+      const horizonRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.56, 0.024, 10, 32),
+        brassMat
+      );
+      horizonRing.rotation.x = Math.PI / 2;
+      horizonRing.position.y = 0.88;
+      globeGroup.add(horizonRing);
+
+      // Tilted globe assembly (~23.4 deg axial tilt)
+      const globeTiltGroup = new THREE.Group();
+      globeTiltGroup.position.y = 0.88;
+      globeTiltGroup.rotation.z = 0.41;
+
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(0.46, 28, 22),
+        new THREE.MeshLambertMaterial({ map: globeTex })
+      );
+      globeTiltGroup.add(sphere);
+
+      const meridianRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.52, 0.022, 10, 36),
+        brassMat
+      );
+      globeTiltGroup.add(meridianRing);
+
+      const axisRod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, 1.18, 10),
+        brassMat
+      );
+      globeTiltGroup.add(axisRod);
+
+      const northFinial = new THREE.Mesh(
+        new THREE.SphereGeometry(0.042, 10, 10),
+        brassMat
+      );
+      northFinial.position.y = 0.59;
+      globeTiltGroup.add(northFinial);
+
+      const southFinial = new THREE.Mesh(
+        new THREE.SphereGeometry(0.042, 10, 10),
+        brassMat
+      );
+      southFinial.position.y = -0.59;
+      globeTiltGroup.add(southFinial);
+
+      globeGroup.add(globeTiltGroup);
 
       globeGroup.position.set(-2.6, 0, 2.3);
       globeGroup.traverse((c) => { if (c.isMesh) c.renderOrder = 1; });
@@ -2050,7 +2547,7 @@
         type: 'tap',
         hp: 2,
         group: globeGroup,
-        hitMeshes: [sphere, stand],
+        hitMeshes: [sphere, stand, baseDisk, collarRing, horizonRing, meridianRing, axisRod, northFinial, southFinial],
         quotes: [
           '「自由な冒険のための海図を、道具になんかさせない！ 俺たちの命くらい一緒に賭けてみろ！！」'
         ]
@@ -2313,6 +2810,8 @@
       const stoneMat = new THREE.MeshLambertMaterial({ map: brickTex, color: 0x64748b });
       const darkStoneMat = new THREE.MeshLambertMaterial({ map: brickTex, color: 0x334155 });
 
+      // Floor hole visual (shown when trapdoor breaks, hidden while descending)
+      // Floor hole visual
       const shaftFloor = new THREE.Mesh(
         new THREE.PlaneGeometry(1.22, 1.22),
         new THREE.MeshBasicMaterial({ color: 0x05070a })
@@ -2339,10 +2838,6 @@
       const corridorFloor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 3.2), darkStoneMat);
       corridorFloor.position.set(1.8, -5.25, 6.8);
       stairsGroup.add(corridorFloor);
-
-      const corridorCeil = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 3.2), darkStoneMat);
-      corridorCeil.position.set(1.8, -2.6, 6.8);
-      stairsGroup.add(corridorCeil);
 
       const bCenter = new THREE.Vector3(0, -5.2, 12.2);
       const bFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), darkStoneMat);
@@ -3170,10 +3665,12 @@
       GameState.stairsRevealed = false;
       GameState.startTime = performance.now();
       GameState.destroyedCount = 0;
-      GameState.yaw = 0;
+      const randomYaw = Math.random() * Math.PI * 2;
+      GameState.yaw = randomYaw;
       GameState.pitch = 0;
-      GameState.targetYaw = 0;
+      GameState.targetYaw = randomYaw;
       GameState.targetPitch = 0;
+      GameState.gyroBaseAlpha = null;
       camera.position.set(0, 1.45, 0);
 
       document.getElementById('destroyed-count').textContent = '0';
@@ -3213,13 +3710,6 @@
       const elapsedSec = ((performance.now() - GameState.startTime) / 1000).toFixed(1);
       const count = GameState.destroyedCount;
 
-      let rankTitle = '優しき解放者';
-      if (foundPhoto && count >= 15) rankTitle = '思い出を救い出した伝説の解放者';
-      else if (foundPhoto) rankTitle = '大切な写真を取り戻した相棒';
-      else if (count >= 25) rankTitle = '測量室を更地にしたゴムの嵐';
-      else if (count >= 12) rankTitle = '仲間の涙を拭う鉄拳の破壊神';
-      else if (count >= 5) rankTitle = '呪縛を断ち切る自由の風';
-
       const photoClearView = document.getElementById('photo-clear-view');
       photoClearView.classList.remove('hidden');
 
@@ -3239,7 +3729,6 @@
 
       document.getElementById('pc-count').textContent = `${count}個`;
       document.getElementById('pc-time').textContent = `${elapsedSec}秒`;
-      document.getElementById('pc-title').textContent = `『${rankTitle}』`;
       updateCustomQuoteStatus();
     }
 
@@ -3289,8 +3778,7 @@
 
     function shareResult() {
       const count = GameState.destroyedCount;
-      const rankTitle = document.getElementById('pc-title').textContent;
-      const text = `地下の宝物庫まで突き進み、奪われていた母娘の大切な写真も救出した！\n断ち切った記憶：${count}個\n称号：${rankTitle}\n#NAMI #記憶の解放`;
+      const text = `地下の宝物庫まで突き進み、奪われていた母娘の大切な写真も救出した！\n断ち切った記憶：${count}個\n#NAMI`;
       const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
       window.open(url, '_blank', 'noopener,noreferrer');
     }
@@ -3387,6 +3875,12 @@
           GameState.descending = false;
           GameState.stage = 2;
           camera.position.set(0, -3.75, 10.6);
+          const randomYaw = Math.random() * Math.PI * 2;
+          // 今の向きから滑らかに回転させるため targetYaw / targetPitch のみ更新
+          let deltaYaw = ((randomYaw - GameState.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          GameState.targetYaw = GameState.yaw + deltaYaw;
+          GameState.targetPitch = 0;
+          GameState.gyroBaseAlpha = null;
           bgm.setMode('basement');
           setTimeout(() => {
             descentCaption.classList.add('hidden');
@@ -3560,3 +4054,4 @@
   </script>
 </body>
 </html>
+```
