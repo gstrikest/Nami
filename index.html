@@ -3180,7 +3180,7 @@
       photoItem.isFamilyPhoto = true;
     }
 
-    function spawnRubberLimb(mode, targetWorldPos) {
+    function spawnRubberLimb(mode, targetWorldPos, swipeDir = null) {
       const limbGroup = new THREE.Group();
       const skinMat = new THREE.MeshLambertMaterial({ color: 0xfdba74 });
 
@@ -3189,9 +3189,20 @@
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
 
       const startPos = camera.position.clone()
-        .addScaledVector(forward, 0.32)
-        .addScaledVector(right, mode === 'kick' ? -0.22 : 0.25)
-        .addScaledVector(up, mode === 'kick' ? -0.45 : -0.28);
+        .addScaledVector(forward, 0.32);
+
+      // Fixed powerful sweeping kick from bottom-left to top-right
+      const fixedKickDir = mode === 'kick' ? { x: 0.78, y: -0.62 } : null;
+
+      if (mode === 'kick') {
+        startPos
+          .addScaledVector(right, -0.46)
+          .addScaledVector(up, -0.58);
+      } else {
+        startPos
+          .addScaledVector(right, 0.25)
+          .addScaledVector(up, -0.28);
+      }
 
       const armCyl = new THREE.Mesh(
         new THREE.CylinderGeometry(mode === 'kick' ? 0.13 : 0.085, mode === 'kick' ? 0.15 : 0.095, 1, 10),
@@ -3223,9 +3234,12 @@
         tipMesh,
         startPos,
         targetPos: targetWorldPos.clone(),
+        swipeDir: fixedKickDir,
+        camRight: right.clone(),
+        camUp: up.clone(),
         totalDist,
         progress: 0,
-        speed: mode === 'kick' ? 5.2 : 7.5
+        speed: mode === 'kick' ? 5.6 : 7.5
       });
     }
 
@@ -3242,7 +3256,17 @@
       return { text: q, isCustom: false };
     }
 
-    function spawnDebris(pos, colorHex, count = 14, isPaper = false) {
+    function spawnDebris(pos, colorHex, count = 14, isPaper = false, swipeDir = null) {
+      let kickBoost = null;
+      if (swipeDir) {
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+        kickBoost = new THREE.Vector3()
+          .addScaledVector(right, swipeDir.x)
+          .addScaledVector(up, -swipeDir.y)
+          .normalize();
+      }
+
       for (let i = 0; i < count; i++) {
         const geo = isPaper
           ? new THREE.PlaneGeometry(0.32, 0.24)
@@ -3257,13 +3281,18 @@
         mesh.renderOrder = 4;
         fxGroup.add(mesh);
 
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2),
+          Math.random() * (isPaper ? 4.2 : 3.6) + 1.2,
+          (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2)
+        );
+        if (kickBoost) {
+          vel.addScaledVector(kickBoost, 5.5 + Math.random() * 4.5);
+        }
+
         GameState.particles.push({
           mesh,
-          vel: new THREE.Vector3(
-            (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2),
-            Math.random() * (isPaper ? 4.2 : 3.6) + 1.2,
-            (Math.random() - 0.5) * (isPaper ? 4.8 : 4.2)
-          ),
+          vel,
           rotVel: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
           isPaper,
           life: isPaper ? 2.6 : 1.3
@@ -3380,10 +3409,10 @@
       document.getElementById('destroyed-count').textContent = GameState.destroyedCount;
     }
 
-    function executeDestruction(item, hitPoint, actionMode) {
+    function executeDestruction(item, hitPoint, actionMode, swipeDir = null) {
       if (!item || item.destroyed) return;
 
-      spawnRubberLimb(actionMode, hitPoint);
+      spawnRubberLimb(actionMode, hitPoint, swipeDir);
       GameState.shakeIntensity = 0.24;
 
       if (item.type === 'surface') {
@@ -3468,7 +3497,7 @@
 
       if (item.type === 'swipe') {
         sound.playPaperWhoosh();
-        spawnDebris(hitPoint, 0xfef3c7, 26, true);
+        spawnDebris(hitPoint, 0xfef3c7, 26, true, swipeDir);
       } else if (item.name.includes('黄金') || item.name.includes('金銀') || item.name.includes('宝石')) {
         sound.playCoinClink();
         sound.playCrash();
@@ -3622,7 +3651,8 @@
       if (PointerState.initialHit && !PointerState.holdTriggered) {
         const hit = PointerState.initialHit;
         if (hit.item.type === 'swipe' && totalDist > 26) {
-          executeDestruction(hit.item, hit.point, 'slap');
+          // Debris also flies diagonally up-right to match the fixed kick
+          executeDestruction(hit.item, hit.point, 'kick', { x: 0.78, y: -0.62 });
         } else if ((hit.item.type === 'tap' || hit.item.type === 'surface' || hit.item.type === 'basementWall') && totalDist < 22 && duration < 420) {
           executeDestruction(hit.item, hit.point, 'punch');
         }
@@ -3976,6 +4006,16 @@
         const currentLen = Math.max(0.05, limb.totalDist * extension);
         limb.armCyl.scale.set(1, 1, currentLen);
         limb.tipMesh.position.set(0, 0, currentLen);
+
+        if (limb.swipeDir) {
+          // Sweep the kicking leg far past the target and out through the top-right edge of the screen
+          const arcPhase = Math.min(limb.progress / 1.05, 1.25) - 0.38;
+          const sweepAmount = arcPhase * Math.min(limb.totalDist * 1.55, 6.5);
+          const dynamicTarget = limb.targetPos.clone()
+            .addScaledVector(limb.camRight, limb.swipeDir.x * sweepAmount)
+            .addScaledVector(limb.camUp, -limb.swipeDir.y * sweepAmount);
+          limb.group.lookAt(dynamicTarget);
+        }
 
         if (limb.progress >= 1.72) {
           fxGroup.remove(limb.group);
